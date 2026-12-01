@@ -1,0 +1,26 @@
+# Copie giornaliere dei GTFS statici di RSM e Cotral.
+name: gtfs-statici
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Download e controllo
+        run: python collector/fetch_static.py --outdir out
+      - name: Pubblicazione cifrata
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARCHIVE_KEY: ${{ secrets.ARCHIVE_KEY }}
+        run: |
+          shopt -s nullglob
+          bash collector/publish.sh static-gtfs out/*_static_gtfs_*

@@ -1,0 +1,35 @@
+# Trenitalia via ViaggiaTreno: tabelloni partenze/arrivi delle stazioni romane
+# ogni 30 minuti, con l'elenco dei treni visti.
+name: trenitalia-tabelloni
+on:
+  schedule:
+    - cron: "12,42 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: trenitalia-tabelloni
+  cancel-in-progress: false
+jobs:
+  boards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Tabelloni
+        run: python collector/viaggiatreno_collect.py boards --outdir out
+      - name: Pubblicazione cifrata
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARCHIVE_KEY: ${{ secrets.ARCHIVE_KEY }}
+        run: |
+          shopt -s nullglob
+          bash collector/publish.sh "raw-$(date -u +%Y-%m-%d)" out/vt_tabelloni_*.tar.gz out/vt_tabelloni_*.csv out/vt_treni_*.csv
+      - name: Manifest nel repository
+        if: always()
+        run: |
+          shopt -s nullglob
+          bash collector/commit_manifests.sh out/vt_tabelloni_*.csv

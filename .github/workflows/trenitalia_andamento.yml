@@ -1,0 +1,45 @@
+# Trenitalia via ViaggiaTreno: ogni sera (23:50 ora di Roma in inverno) scarica
+# l'andamento fermata per fermata di tutti i treni visti nei tabelloni del giorno.
+# Nota: con l'ora legale 22:50 UTC corrisponde alle 00:50 di Roma; va spostato a 21:50.
+name: trenitalia-andamento
+on:
+  schedule:
+    - cron: "50 22 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  trains:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Elenco dei treni del giorno
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARCHIVE_KEY: ${{ secrets.ARCHIVE_KEY }}
+        run: |
+          mkdir -p keys
+          gh release download "raw-$(date -u +%Y-%m-%d)" --pattern "vt_treni_*.csv.enc" --dir keys || true
+          shopt -s nullglob
+          for f in keys/*.enc; do
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:ARCHIVE_KEY -in "$f" -out "${f%.enc}"
+          done
+          ls keys | wc -l
+      - name: Andamento dei treni
+        run: python collector/viaggiatreno_collect.py trains --keys "keys/vt_treni_*.csv" --outdir out
+      - name: Pubblicazione cifrata
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARCHIVE_KEY: ${{ secrets.ARCHIVE_KEY }}
+        run: |
+          shopt -s nullglob
+          bash collector/publish.sh "raw-$(date -u +%Y-%m-%d)" out/vt_andamento_*.tar.gz out/vt_andamento_*.csv
+      - name: Manifest nel repository
+        if: always()
+        run: |
+          shopt -s nullglob
+          bash collector/commit_manifests.sh out/vt_andamento_*.csv
