@@ -1,0 +1,26 @@
+# Verifica una tantum delle nuove fonti dall'ambiente di GitHub (la sandbox di
+# sviluppo non le raggiunge). Stampa solo esiti, dimensioni e strutture; non
+# pubblica dati.
+name: prova-fonti
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prova:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Fonti di contesto (una lettura ciascuna)
+        run: python collector/contesto_collect.py --outdir prova_ctx
+      - name: Struttura delle risposte di contesto
+        run: python collector/prova_fonti.py prova_ctx
+      - name: GTFS statico ferroviario Cotral
+        run: python collector/fetch_static.py --outdir prova_static --source cotral_ferro --source cotral
+      - name: Contenuto del GTFS ferroviario Cotral
+        run: python collector/prova_fonti.py --gtfs prova_static/cotral_ferro_static_gtfs_*.zip
+      - name: Posizioni bus Cotral (BusOne), tre letture
+        run: python collector/prova_fonti.py --busone

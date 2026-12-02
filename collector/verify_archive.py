@@ -36,7 +36,7 @@ def verify_pair(tar_path: str, csv_path: str) -> tuple[bool, dict]:
     stats = defaultdict(lambda: {"requests": 0, "ok": 0, "errors": 0, "stored": 0,
                                  "ok_times": []})
     for r in rows:
-        s = stats[r["feed"]]
+        s = stats[r.get("feed") or r.get("source")]
         s["requests"] += 1
         if r["error"]:
             s["errors"] += 1
@@ -66,7 +66,8 @@ def verify_pair(tar_path: str, csv_path: str) -> tuple[bool, dict]:
 def find_pairs(paths):
     pairs = []
     for p in paths:
-        cands = glob.glob(os.path.join(p, "**", "rt_*.tar.gz"), recursive=True) \
+        cands = (glob.glob(os.path.join(p, "**", "rt_*.tar.gz"), recursive=True)
+                 + glob.glob(os.path.join(p, "**", "ctx_*.tar.gz"), recursive=True)) \
             if os.path.isdir(p) else [p]
         for t in sorted(cands):
             c = t[:-len(".tar.gz")] + ".csv"

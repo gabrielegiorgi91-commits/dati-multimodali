@@ -36,6 +36,23 @@ DEFAULT_FEEDS = {
     "vehicle_positions": "https://romamobilita.it/sites/default/files/rome_rtgtfs_vehicle_positions_feed.pb",
 }
 
+# Cotral non pubblica un flusso GTFS-Realtime ufficiale (verificato il
+# 02/12/2026: la pagina Open Data di Cotral offre solo i GTFS statici).
+# BusOne ripubblica le posizioni GPS dei bus Cotral nel formato standard; e'
+# gratuito per uso personale/non commerciale e chiede ai client automatici di
+# identificarsi con le intestazioni seguenti. Si raccolgono SOLO le posizioni
+# (dato misurato), non i trip update (orari stimati da un modello di BusOne).
+# Uso autorizzato dall'utente il 02/12/2026.
+BUSONE_HEADERS = {
+    "X-BusOne-Client": "tesi-master-disd-sapienza (github.com/gabrielegiorgi91-commits/dati-multimodali)",
+    "X-BusOne-Use": "personal",
+}
+COTRAL_FEEDS = {
+    "cotral_vehicle_positions": ("https://proxy.busone.app/cotral/gtfs-rt/vehicle-positions.pb",
+                                 BUSONE_HEADERS),
+}
+ALL_FEEDS = {**DEFAULT_FEEDS, **COTRAL_FEEDS}
+
 USER_AGENT = "tesi-master-disd-sapienza/1.0 (archivio di ricerca, polling 60s)"
 
 MANIFEST_FIELDS = [
@@ -139,9 +156,18 @@ def stamp(dt: datetime) -> str:
     return dt.strftime("%Y%m%dT%H%M%SZ")
 
 
-def fetch(url: str, timeout: float) -> tuple[int | None, bytes, str, str]:
+def feed_spec(spec) -> tuple[str, dict]:
+    """Un feed e' un URL oppure una coppia (URL, intestazioni aggiuntive)."""
+    if isinstance(spec, (tuple, list)):
+        return spec[0], dict(spec[1])
+    return spec, {}
+
+
+def fetch(url: str, timeout: float, headers: dict | None = None) -> tuple[int | None, bytes, str, str]:
     """Restituisce (status, contenuto, errore, last_modified)."""
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    h = {"User-Agent": USER_AGENT}
+    h.update(headers or {})
+    req = urllib.request.Request(url, headers=h)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = resp.read()
@@ -205,10 +231,11 @@ def run(feeds: dict, outdir: str, duration_s: float, interval_s: float,
     try:
         while True:
             t0 = time.monotonic()
-            for feed, url in feeds.items():
+            for feed, spec in feeds.items():
+                url, headers = feed_spec(spec)
                 when = utc_now()
                 t_req = time.monotonic()
-                status, data, error, lm = fetch(url, timeout_s)
+                status, data, error, lm = fetch(url, timeout_s, headers)
                 elapsed = int((time.monotonic() - t_req) * 1000)
                 rows.append(archive.add(feed, url, when, status, data, error, lm, elapsed))
             cycle += 1

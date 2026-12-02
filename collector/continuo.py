@@ -9,11 +9,15 @@ alcune ore e, alla fine, il workflow avvia da solo l'esecuzione successiva
 (catena di workflow_dispatch), senza dipendere dal cron.
 
 In ogni blocco orario:
-  - flussi GTFS-Realtime RSM ogni 60 s (thread principale);
+  - flussi GTFS-Realtime RSM e posizioni dei bus Cotral (BusOne) ogni 60 s
+    (thread principale);
   - tabelloni Trenitalia ai minuti 12 e 42 (thread secondario);
+  - fonti di contesto (avvisi RSM, avvisi RFI, scioperi, stato ferrovie
+    Cotral, meteo), ciascuna con il proprio periodo (thread secondario);
   - al termine del blocco: verifica, cifratura, pubblicazione, manifest.
 Una volta al giorno, quando servono:
-  - dopo le 03:00 UTC: GTFS statici RSM e Cotral;
+  - dopo le 03:00 UTC: GTFS statici RSM, Cotral bus e Cotral ferrovie;
+  - dopo le 03:00 UTC: archivio completo delle pubblicazioni WordPress di RSM;
   - dopo le 22:45 UTC: andamento dei treni visti nel giorno.
 """
 from __future__ import annotations
@@ -30,6 +34,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import contesto_collect as ctx  # noqa: E402
 import rsm_collect          # noqa: E402
 import viaggiatreno_collect as vt  # noqa: E402
 
@@ -103,6 +108,28 @@ def daily_static():
     publish("static-gtfs", sorted(glob.glob(f"{d}/*_static_gtfs_*")), [])
 
 
+def context_thread(outdir, seconds):
+    try:
+        ctx.run(outdir, seconds, log=log)
+    except Exception as e:  # non deve interrompere la raccolta principale
+        log(f"contesto: errore {type(e).__name__}: {e}")
+
+
+def daily_wp_archive():
+    day = datetime.now(timezone.utc).strftime("%Y%m%d")
+    if datetime.now(timezone.utc).hour < 3:
+        return
+    if any(n.startswith(f"rsm_wp_{day}") for n in release_assets("contesto")):
+        return
+    log("archivio WordPress RSM del giorno")
+    d = "out_wp"
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+    path = os.path.join(d, f"rsm_wp_{day}.jsonl.gz")
+    ctx.harvest_wp(path, log=log)
+    publish("contesto", [path], [])
+
+
 def daily_trains():
     now = datetime.now(timezone.utc)
     if (now.hour, now.minute) < (22, 45):
@@ -148,16 +175,21 @@ def main(argv=None):
         stop_at = datetime.now(timezone.utc) + timedelta(seconds=dur)
         tb = threading.Thread(target=boards_thread, args=(outdir, stop_at, done_slots), daemon=True)
         tb.start()
+        tc = threading.Thread(target=context_thread, args=(outdir, dur - 15), daemon=True)
+        tc.start()
         log(f"blocco {block}: raccolta RSM per {dur/60:.1f} min")
-        tar, man, rows = rsm_collect.run(rsm_collect.DEFAULT_FEEDS, outdir, dur, 60, 30)
+        tar, man, rows = rsm_collect.run(rsm_collect.ALL_FEEDS, outdir, dur, 60, 25)
         tb.join(timeout=120)
+        tc.join(timeout=120)
         ok = sum(1 for r in rows if not r["error"])
         log(f"blocco {block}: RSM {ok}/{len(rows)} richieste riuscite")
         sh([sys.executable, os.path.join(HERE, "verify_archive.py"), outdir])
-        files = sorted(glob.glob(f"{outdir}/rt_*") + glob.glob(f"{outdir}/vt_*"))
-        manifests = sorted(glob.glob(f"{outdir}/rt_*.csv") + glob.glob(f"{outdir}/vt_tabelloni_*.csv"))
+        files = sorted(glob.glob(f"{outdir}/rt_*") + glob.glob(f"{outdir}/vt_*")
+                       + glob.glob(f"{outdir}/ctx_*"))
+        manifests = sorted(glob.glob(f"{outdir}/rt_*.csv") + glob.glob(f"{outdir}/vt_tabelloni_*.csv")
+                           + glob.glob(f"{outdir}/ctx_*.csv"))
         publish(today_tag(), files, manifests)
-        for task in (daily_static, daily_trains):
+        for task in (daily_static, daily_wp_archive, daily_trains):
             try:
                 task()
             except Exception as e:

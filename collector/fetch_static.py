@@ -6,7 +6,10 @@ programmata in vigore quel giorno (i trip_id cambiano tra versioni).
 
 Fonti (URL verificati il 01/12/2026):
   rsm     Roma Servizi per la Mobilita': operatori Atac, Troiani, SAP, BIS, TUSCIA
-  cotral  Cotral (URL "Current static GTFS" indicato da Transitland)
+  cotral  Cotral, bus (link pubblicato su cotralspa.it/open-data, verificato
+          il 02/12/2026)
+  cotral_ferro  Cotral, ferrovie Metromare e Roma-Civita Castellana-Viterbo
+          (stessa pagina Open Data, verificato il 02/12/2026)
 
 Uso:  python fetch_static.py --outdir out [--source rsm --source cotral]
 Produce: <fonte>_static_gtfs_<YYYYMMDD>.zip e .sha256 ; codice di uscita 1 se
@@ -25,6 +28,7 @@ from datetime import datetime, timezone
 SOURCES = {
     "rsm": "https://romamobilita.it/sites/default/files/rome_static_gtfs.zip",
     "cotral": "http://travel.mob.cotralspa.it:7777/GTFS/GTFS_COTRAL.zip",
+    "cotral_ferro": "http://travel.mob.cotralspa.it:7777/GTFS/GTFS_FERRO.zip",
 }
 USER_AGENT = "tesi-master-disd-sapienza/1.0 (archivio di ricerca, 1 download al giorno)"
 REQUIRED = {"agency.txt", "stops.txt", "routes.txt", "trips.txt", "stop_times.txt"}
