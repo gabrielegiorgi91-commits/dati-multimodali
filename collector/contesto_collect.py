@@ -19,14 +19,13 @@ Fonti (verificate il 02/12/2026 dal browser dell'utente, salvo dove indicato):
   rsm_primo_piano   idem, tipo "primo-piano" (cantieri, chiusure)
   vt_infomobilita   ViaggiaTreno/RFI, avvisi di circolazione nazionali con
                     ora di inizio evento e aggiornamenti
-  mit_scioperi      Osservatorio MIT sui conflitti sindacali, RSS degli
-                    scioperi in programma
+  (mit_scioperi     RSS MIT degli scioperi: escluso, irraggiungibile da GitHub)
   cotral_treni      Cotral, stato in tempo reale di Metromare e Roma-Viterbo
                     (pagina pubblica "Treni in tempo reale")
   cotral_modifiche  Cotral, elenco delle modifiche al servizio
   meteo_previsioni  Open-Meteo, condizioni correnti e previsioni orarie su
-                    10 punti dell'area servita (non verificato dal browser:
-                    verificato dal workflow di prova)
+                    10 punti dell'area servita (verificato dal workflow
+                    prova-fonti: 10 punti restituiti)
 
 Inoltre harvest_wp() scarica una volta al giorno l'archivio COMPLETO dei tipi
 WordPress di RSM, con paginazione: fornisce la storia degli avvisi anche per
@@ -103,7 +102,11 @@ SOURCES = {
     "rsm_primo_piano": (wp_recent("primo-piano", 20), 1800, "raw", "json"),
     "vt_infomobilita": ("http://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno/"
                         "infomobilitaRSS/false", 300, "html", "html", VT_HEADERS),
-    "mit_scioperi": ("https://scioperi.mit.gov.it/mit2/public/scioperi/rss", 3600, "rss", "xml"),
+    # mit_scioperi: RSS https://scioperi.mit.gov.it/mit2/public/scioperi/rss
+    # funziona dal browser in Italia ma va in timeout dai server di GitHub
+    # (prova-fonti, 02/12/2026, sia http sia https). Non e' raccolto qui: gli
+    # scioperi si ricostruiscono a posteriori con la ricerca avanzata del MIT;
+    # quelli che toccano Roma compaiono anche negli avvisi RSM.
     "cotral_treni": ("https://cotralspa.it/treni-in-tempo-reale/", 300, "html", "html"),
     "cotral_modifiche": ("https://cotralspa.it/modifiche-al-servizio/", 900, "html", "html"),
     "meteo_previsioni": (meteo_url(), 3600, "raw", "json"),
