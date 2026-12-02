@@ -167,7 +167,8 @@ class ContestoTest(unittest.TestCase):
         u = ctx.meteo_url()
         lat = urllib.parse.parse_qs(urllib.parse.urlparse(u).query)["latitude"][0].split(",")
         self.assertEqual(len(lat), len(ctx.METEO_POINTS))
-        for name, (url, period, kind, ext) in ctx.SOURCES.items():
+        for name, spec in ctx.SOURCES.items():
+            url, period, kind, ext = spec[:4]
             self.assertIn(kind, ("raw", "html", "rss"))
             self.assertGreaterEqual(period, 300, name)
 

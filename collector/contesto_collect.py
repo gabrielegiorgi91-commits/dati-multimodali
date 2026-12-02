@@ -89,14 +89,20 @@ def wp_recent(kind: str, n: int = 30) -> str:
     return f"{RSM_WP}/{kind}?per_page={n}&orderby=modified&order=desc&_fields={WP_FIELDS}"
 
 
-# nome -> (url, periodo in secondi, tipo di normalizzazione, estensione)
+# User-Agent breve per ViaggiaTreno: lo stesso dei tabelloni, che dai server
+# di GitHub funziona; con l'User-Agent esteso la richiesta riceveva 403
+# (workflow prova-fonti, 02/12/2026).
+VT_HEADERS = {"User-Agent": "tesi-master-disd-sapienza/1.0 (archivio di ricerca)"}
+
+# nome -> (url, periodo in secondi, tipo di normalizzazione, estensione
+#          [, intestazioni aggiuntive])
 SOURCES = {
     "rsm_infomobilita": (wp_recent("infomobilita"), 300, "raw", "json"),
     "rsm_comunicati": (wp_recent("comunicato", 20), 1800, "raw", "json"),
     "rsm_alert": (wp_recent("alert", 20), 1800, "raw", "json"),
     "rsm_primo_piano": (wp_recent("primo-piano", 20), 1800, "raw", "json"),
     "vt_infomobilita": ("http://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno/"
-                        "infomobilitaRSS/false", 300, "html", "html"),
+                        "infomobilitaRSS/false", 300, "html", "html", VT_HEADERS),
     "mit_scioperi": ("https://scioperi.mit.gov.it/mit2/public/scioperi/rss", 3600, "rss", "xml"),
     "cotral_treni": ("https://cotralspa.it/treni-in-tempo-reale/", 300, "html", "html"),
     "cotral_modifiche": ("https://cotralspa.it/modifiche-al-servizio/", 900, "html", "html"),
@@ -226,13 +232,15 @@ def run(outdir: str, duration_s: float, sources: dict = SOURCES, timeout_s: floa
     deadline = time.monotonic() + duration_s
     try:
         while time.monotonic() < deadline and not (stop_event and stop_event.is_set()):
-            for name, (url, period, kind, ext) in sources.items():
+            for name, spec in sources.items():
+                url, period, kind, ext = spec[:4]
+                headers = spec[4] if len(spec) > 4 else None
                 now_m = time.monotonic()
                 if now_m < next_due[name]:
                     continue
                 next_due[name] = now_m + period
                 when = utc_now()
-                status, data, err, _ = fetch(url, timeout_s)
+                status, data, err, _ = fetch(url, timeout_s, headers)
                 ms = int((time.monotonic() - now_m) * 1000)
                 rows.append(arch.add(name, url, when, status, data, err, ms, kind, ext))
             time.sleep(tick_s)
@@ -286,13 +294,16 @@ def main(argv=None) -> int:
     p.add_argument("--duration-min", type=float, default=0.2,
                    help="durata; con il valore predefinito ogni fonte e' letta una volta")
     p.add_argument("--harvest", action="store_true", help="scarica l'archivio WordPress completo")
+    p.add_argument("--only", action="append", choices=sorted(SOURCES), help="limita alle fonti indicate")
+    p.add_argument("--timeout-s", type=float, default=30)
     a = p.parse_args(argv)
     if a.harvest:
         day = utc_now().strftime("%Y%m%d")
         os.makedirs(a.outdir, exist_ok=True)
         harvest_wp(os.path.join(a.outdir, f"rsm_wp_{day}.jsonl.gz"))
         return 0
-    _, _, rows = run(a.outdir, a.duration_min * 60)
+    sources = {k: v for k, v in SOURCES.items() if not a.only or k in a.only}
+    _, _, rows = run(a.outdir, a.duration_min * 60, sources, timeout_s=a.timeout_s)
     for r in rows:
         print(f"{r['source']:18s} http={r['http_status']!s:4s} byte={r['bytes']:>8} "
               f"errore={r['error'] or '-'}")
