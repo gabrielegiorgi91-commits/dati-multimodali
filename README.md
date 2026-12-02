@@ -5,13 +5,22 @@ multimodale di Roma e lo storico delle perturbazioni. Tutti gli archivi sono
 **cifrati** prima della pubblicazione: nel repository pubblico restano in chiaro
 solo il codice e i manifest (metadati senza contenuto).
 
-## Fonti e frequenze (URL e formati verificati il 01/12/2026)
+## Fonti e frequenze (URL e formati verificati il 01-02/12/2026)
+
+Dal 02/12/2026 tutto è raccolto dal workflow `raccolta-continua` (esecuzioni di
+circa 5,5 ore che si avviano a catena). Gli altri workflow restano per avvii manuali.
 
 | Workflow | Fonte | Che cosa | Frequenza |
 | --- | --- | --- | --- |
 | `rsm-realtime` | Roma Servizi per la Mobilità | avvisi di servizio (tutta la rete), aggiornamenti corse e posizioni veicoli (flotte Atac e Roma TPL) | ogni 60 s |
 | `gtfs-statici` | RSM (Atac, Troiani, SAP, BIS, TUSCIA) e Cotral | orari programmati GTFS | 1 volta al giorno |
 | `trenitalia-tabelloni` | ViaggiaTreno | partenze e arrivi di circa 20 stazioni dell'area romana; elenco dei treni visti | ogni 30 min |
+| `raccolta-continua` | BusOne (ripubblica dati Cotral) | posizioni GPS dei bus Cotral, GTFS-Realtime; uso personale non commerciale dichiarato | ogni 60 s |
+| `raccolta-continua` | Cotral, pagina Open Data | GTFS statico ferroviario (Metromare, Roma-Viterbo) | 1 volta al giorno |
+| `raccolta-continua` | RSM, API WordPress | avvisi di infomobilità (deviazioni in corso e in agenda), comunicati, alert, primo piano | 5-30 min; archivio completo 1 volta al giorno |
+| `raccolta-continua` | ViaggiaTreno/RFI | avvisi di circolazione ferroviaria con ora di inizio evento | ogni 5 min |
+| `raccolta-continua` | Cotral | stato in tempo reale delle ferrovie; elenco modifiche al servizio | 5 / 15 min |
+| `raccolta-continua` | Open-Meteo | meteo corrente e previsioni orarie su 10 punti | ogni ora |
 | `trenitalia-andamento` | ViaggiaTreno | andamento fermata per fermata (orari previsti e reali, ritardi, soppressioni, cause) di tutti i treni visti nel giorno | ogni sera 23:50 (ora di Roma, inverno) |
 
 URL principali:
@@ -29,6 +38,10 @@ URL principali:
   `vt_tabelloni_*.tar.gz.enc`, elenchi treni `vt_treni_*.csv.enc`, andamenti
   `vt_andamento_*.tar.gz.enc`, con i rispettivi manifest cifrati.
 - Release `static-gtfs`: `rsm_static_gtfs_AAAAMMGG.zip.enc`, `cotral_static_gtfs_AAAAMMGG.zip.enc`.
+- Release `raw-AAAA-MM-GG`: archivi di contesto `ctx_*.tar.gz.enc` (una versione per
+  ogni cambiamento del contenuto di ciascuna fonte).
+- Release `contesto`: archivio completo giornaliero `rsm_wp_AAAAMMGG.jsonl.gz.enc`.
+- Release `static-gtfs`: anche `cotral_ferro_static_gtfs_AAAAMMGG.zip.enc`.
 - Cartella `manifests/`: manifest in chiaro (istanti, esiti HTTP, dimensioni, impronte SHA-256).
 
 ## Messa in funzione
@@ -58,6 +71,9 @@ Su Windows `openssl` è incluso in Git for Windows (Git Bash).
 - ViaggiaTreno non è un servizio documentato: può cambiare formato o limitare le richieste.
   L'andamento di un treno è disponibile solo nel giorno di circolazione.
 - Con l'ora legale (da fine marzo) l'orario del workflow serale va anticipato di un'ora.
+- Non raccolti in tempo reale, da ricostruire a posteriori: meteo osservato
+  (Open-Meteo archive), scioperi (ricerca avanzata dell'Osservatorio MIT: l'RSS non
+  è raggiungibile da GitHub), calendari delle partite, bollettini della Protezione Civile.
 - Le aziende avvertono che i dati servono all'informazione in tempo reale e non
   descrivono in modo esaustivo il servizio erogato: è un limite da dichiarare nella tesi.
 
