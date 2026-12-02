@@ -1,8 +1,6 @@
 # Copie giornaliere dei GTFS statici di RSM e Cotral.
 name: gtfs-statici
-on:
-  schedule:
-    - cron: "23 3 * * *"
+on:  # pianificazione disattivata: la raccolta e' gestita da raccolta-continua
   workflow_dispatch:
 permissions:
   contents: write

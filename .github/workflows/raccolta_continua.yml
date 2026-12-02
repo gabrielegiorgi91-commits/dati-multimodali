@@ -1,0 +1,37 @@
+# Raccolta continua: ogni esecuzione dura circa 5,5 ore e alla fine avvia la
+# successiva (catena di workflow_dispatch). Il cron serve solo a riavviare la
+# catena se si interrompe: se un'esecuzione e' gia' attiva, la nuova resta in coda
+# e al massimo una attende (gruppo di concorrenza).
+name: raccolta-continua
+on:
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: "Durata in ore (max 5.5)"
+        default: "5.5"
+  schedule:
+    - cron: "5 */2 * * *"
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: raccolta-continua
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Raccolta continua
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARCHIVE_KEY: ${{ secrets.ARCHIVE_KEY }}
+        run: python collector/continuo.py --hours "${{ inputs.hours || '5.5' }}"
+      - name: Avvio dell'esecuzione successiva
+        if: success()   # mai dopo un errore, per evitare una catena di fallimenti
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/raccolta_continua.yml/dispatches" -f ref=main

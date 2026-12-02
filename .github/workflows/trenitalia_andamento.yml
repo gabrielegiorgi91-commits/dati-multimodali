@@ -2,9 +2,7 @@
 # l'andamento fermata per fermata di tutti i treni visti nei tabelloni del giorno.
 # Nota: con l'ora legale 22:50 UTC corrisponde alle 00:50 di Roma; va spostato a 21:50.
 name: trenitalia-andamento
-on:
-  schedule:
-    - cron: "50 22 * * *"
+on:  # pianificazione disattivata: la raccolta e' gestita da raccolta-continua
   workflow_dispatch:
 permissions:
   contents: write

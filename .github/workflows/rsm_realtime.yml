@@ -1,9 +1,7 @@
 # Roma Servizi per la Mobilita' - flussi GTFS-Realtime (avvisi, aggiornamenti corse,
 # posizioni veicoli), un campione ogni 60 s per 54 minuti, ogni ora.
 name: rsm-realtime
-on:
-  schedule:
-    - cron: "7 * * * *"
+on:  # pianificazione disattivata: la raccolta e' gestita da raccolta-continua
   workflow_dispatch:
     inputs:
       duration_min:

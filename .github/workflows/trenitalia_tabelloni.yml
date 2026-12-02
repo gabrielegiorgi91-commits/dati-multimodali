@@ -1,9 +1,7 @@
 # Trenitalia via ViaggiaTreno: tabelloni partenze/arrivi delle stazioni romane
 # ogni 30 minuti, con l'elenco dei treni visti.
 name: trenitalia-tabelloni
-on:
-  schedule:
-    - cron: "12,42 * * * *"
+on:  # pianificazione disattivata: la raccolta e' gestita da raccolta-continua
   workflow_dispatch:
 permissions:
   contents: write
