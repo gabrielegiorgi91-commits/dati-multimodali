@@ -40,7 +40,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 try:
     from zoneinfo import ZoneInfo
@@ -203,25 +203,36 @@ def rome_midnight_ms(day: datetime) -> int:
     return int(mid.timestamp() * 1000)
 
 
-def run_trains(keys_globs, outdir, timeout, day_ms=None, pause_s=0.25, base=None):
+def circulation_days(now: datetime) -> set:
+    """Giorni di circolazione accettati quando --day-ms non e' indicato: oggi e
+    ieri secondo l'ora di Roma. La raccolta serale parte dopo le 22:45 UTC, cioe'
+    a volte dopo la mezzanotte di Roma: con il solo "oggi" i treni del giorno
+    appena concluso venivano scartati tutti (andamenti vuoti il 3 e 4/12/2026)."""
+    today = rome_midnight_ms(now)
+    yesterday = rome_midnight_ms(now.astimezone(ROME).replace(hour=12) - timedelta(days=1))
+    return {today, yesterday}
+
+
+def run_trains(keys_globs, outdir, timeout, day_ms=None, pause_s=0.25, base=None, now=None):
     global BASE
     if base:
         BASE = base
-    day_ms = day_ms or rome_midnight_ms(datetime.now(timezone.utc))
+    days = {day_ms} if day_ms else circulation_days(now or datetime.now(timezone.utc))
     keys = {}
     for pattern in keys_globs:
         for path in glob.glob(pattern):
             with open(path, newline="", encoding="utf-8") as f:
                 for r in csv.DictReader(f):
-                    if int(r["dataPartenzaTreno"]) == day_ms:
-                        keys[(r["codOrigine"], r["numeroTreno"])] = r
+                    d = int(r["dataPartenzaTreno"])
+                    if d in days:
+                        keys[(r["codOrigine"], r["numeroTreno"], d)] = r
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     store = Store(outdir, "vt_andamento", stamp)
     ok = 0
     try:
-        for (orig, num) in sorted(keys):
+        for (orig, num, day) in sorted(keys):
             when = datetime.now(timezone.utc)
-            url = BASE + f"andamentoTreno/{orig}/{num}/{day_ms}"
+            url = BASE + f"andamentoTreno/{orig}/{num}/{day}"
             status, data, err, el = fetch(url, timeout)
             n = ""
             if data and not err:

@@ -105,6 +105,27 @@ class TestViaggiaTreno(unittest.TestCase):
             _, _, nreq0, _ = vt.run_trains([treni], d, timeout=5, day_ms=DAY_MS + 86400000,
                                            pause_s=0, base=self.base)
             self.assertEqual(nreq0, 0)
+            # senza --day-ms: raccolta serale partita dopo la mezzanotte di Roma
+            # (23:30 UTC = 00:30 del giorno dopo) deve ancora prendere i treni del giorno
+            dopo_mezzanotte = datetime(2026, 12, 1, 23, 30, tzinfo=timezone.utc)
+            _, man3, nreq3, ok3 = vt.run_trains([treni], d, timeout=5, pause_s=0,
+                                                base=self.base, now=dopo_mezzanotte)
+            self.assertEqual((nreq3, ok3), (2, 2))
+            self.assertTrue(all(r["url"].endswith(f"/{DAY_MS}") for r in csv.DictReader(open(man3))))
+            # e prima della mezzanotte (22:50 UTC = 23:50 di Roma) come sempre
+            _, _, nreq4, ok4 = vt.run_trains([treni], d, timeout=5, pause_s=0, base=self.base,
+                                             now=datetime(2026, 12, 1, 22, 50, tzinfo=timezone.utc))
+            self.assertEqual((nreq4, ok4), (2, 2))
+            # due giorni dopo i treni non sono piu' richiesti
+            _, _, nreq5, _ = vt.run_trains([treni], d, timeout=5, pause_s=0, base=self.base,
+                                           now=datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc))
+            self.assertEqual(nreq5, 0)
+
+    def test_circulation_days_today_and_yesterday(self):
+        days = vt.circulation_days(datetime(2026, 12, 1, 23, 30, tzinfo=timezone.utc))
+        self.assertEqual(days, {DAY_MS, DAY_MS + 86400000})
+        self.assertEqual(vt.circulation_days(datetime(2026, 12, 1, 15, 0, tzinfo=timezone.utc)),
+                         {DAY_MS, DAY_MS - 86400000})
 
 
 @unittest.skipUnless(shutil.which("openssl"), "openssl non disponibile")
