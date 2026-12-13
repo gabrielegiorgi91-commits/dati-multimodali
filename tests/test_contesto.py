@@ -158,12 +158,17 @@ class ContestoTest(unittest.TestCase):
 
     def test_configurazione_fonti(self):
         self.assertIn("cotral_vehicle_positions", rsm_collect.ALL_FEEDS)
-        url, hdr = rsm_collect.feed_spec(rsm_collect.ALL_FEEDS["cotral_vehicle_positions"])
+        url, hdr, _ = rsm_collect.feed_spec(rsm_collect.ALL_FEEDS["cotral_vehicle_positions"])
         self.assertTrue(url.endswith("vehicle-positions.pb"))
         self.assertEqual(hdr["X-BusOne-Use"], "personal")
-        # le posizioni dei bus Cotral si; i trip update stimati da BusOne no
-        self.assertFalse(any("trip-updates" in rsm_collect.feed_spec(v)[0]
-                             for v in rsm_collect.ALL_FEEDS.values()))
+        # da BusOne solo posizioni (Cotral, ANM); mai i trip update stimati da BusOne
+        busone = [rsm_collect.feed_spec(v)[0] for v in rsm_collect.ALL_FEEDS.values()
+                  if "busone" in rsm_collect.feed_spec(v)[0]]
+        self.assertEqual(len(busone), 2)
+        self.assertTrue(all(u.endswith("vehicle-positions.pb") for u in busone))
+        # Helsinki: trip update ufficiali HSL ogni 300 s, il resto a ogni ciclo
+        self.assertEqual(rsm_collect.feed_spec(rsm_collect.ALL_FEEDS["hsl_trip_updates"])[2], 300)
+        self.assertIsNone(rsm_collect.feed_spec(rsm_collect.ALL_FEEDS["hsl_vehicle_positions"])[2])
         u = ctx.meteo_url()
         lat = urllib.parse.parse_qs(urllib.parse.urlparse(u).query)["latitude"][0].split(",")
         self.assertEqual(len(lat), len(ctx.METEO_POINTS))

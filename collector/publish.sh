@@ -18,7 +18,7 @@ for f in "$@"; do
 done
 if ! gh release view "$TAG" >/dev/null 2>&1; then
   gh release create "$TAG" --title "$TAG" \
-     --notes "Archivi cifrati (AES-256) della raccolta dati per la tesi Master DISD. Fonti: Roma Servizi per la Mobilita', Cotral, Trenitalia/ViaggiaTreno." \
+     --notes "Archivi cifrati (AES-256) della raccolta dati per la tesi Master DISD. Fonti: Roma Servizi per la Mobilita', Cotral, Trenitalia/ViaggiaTreno; Helsingin seudun liikenne HSL (CC BY 4.0); BusOne (dati ANM e Cotral)." \
   || sleep 5   # un altro workflow puo' averla creata nello stesso momento
 fi
 gh release upload "$TAG" "${enc[@]}" --clobber

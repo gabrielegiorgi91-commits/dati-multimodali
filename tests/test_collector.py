@@ -137,6 +137,17 @@ class TestEndToEnd(unittest.TestCase):
             with open(csv_path, newline="") as f:
                 self.assertEqual(len(list(csv.DictReader(f))), len(rows))
 
+    def test_feed_with_own_period_is_fetched_less_often(self):
+        base = f"http://127.0.0.1:{self.port}"
+        feeds = {"alerts": f"{base}/alerts.pb", "trips": (f"{base}/trips.pb", {}, 2.0)}
+        with tempfile.TemporaryDirectory() as d:
+            _, _, rows = rc.run(feeds, d, duration_s=4.5, interval_s=1.0, timeout_s=5,
+                                log=lambda *_: None)
+            n_a = sum(1 for r in rows if r["feed"] == "alerts")
+            n_t = sum(1 for r in rows if r["feed"] == "trips")
+            self.assertGreaterEqual(n_a, 5)
+            self.assertEqual(n_t, (n_a + 1) // 2)    # cicli 1, 3, 5: uno ogni due
+
     def test_verifier_detects_tampering(self):
         base = f"http://127.0.0.1:{self.port}"
         with tempfile.TemporaryDirectory() as d:

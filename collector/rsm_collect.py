@@ -51,7 +51,24 @@ COTRAL_FEEDS = {
     "cotral_vehicle_positions": ("https://proxy.busone.app/cotral/gtfs-rt/vehicle-positions.pb",
                                  BUSONE_HEADERS),
 }
-ALL_FEEDS = {**DEFAULT_FEEDS, **COTRAL_FEEDS}
+# Altre citta' per verificare che il metodo si trasferisca (scelta con criteri
+# scritti, 13/12/2026; vedi docs/altre_citta/CRITERI.md nel progetto della tesi).
+# Helsinki: flussi ufficiali di HSL (Helsingin seudun liikenne), licenza CC BY 4.0
+# (attribuzione: "Helsingin seudun liikenne HSL"). Posizioni e avvisi ogni 60 s;
+# aggiornamenti delle corse ogni 300 s (circa 760 kB per istantanea).
+HELSINKI_FEEDS = {
+    "hsl_vehicle_positions": "https://realtime.hsl.fi/realtime/vehicle-positions/v2/hsl",
+    "hsl_service_alerts": "https://realtime.hsl.fi/realtime/service-alerts/v2/hsl",
+    "hsl_trip_updates": ("https://realtime.hsl.fi/realtime/trip-updates/v2/hsl", {}, 300),
+}
+# Napoli: ANM non pubblica un flusso GTFS-Realtime ufficiale; BusOne ne
+# ripubblica le posizioni (come per Cotral). Solo posizioni, non i trip update.
+# Uso autorizzato dall'utente il 13/12/2026.
+NAPOLI_FEEDS = {
+    "anm_vehicle_positions": ("https://proxy.busone.app/anm/gtfs-rt/vehicle-positions.pb",
+                              BUSONE_HEADERS),
+}
+ALL_FEEDS = {**DEFAULT_FEEDS, **COTRAL_FEEDS, **HELSINKI_FEEDS, **NAPOLI_FEEDS}
 
 USER_AGENT = "tesi-master-disd-sapienza/1.0 (archivio di ricerca, polling 60s)"
 
@@ -156,11 +173,12 @@ def stamp(dt: datetime) -> str:
     return dt.strftime("%Y%m%dT%H%M%SZ")
 
 
-def feed_spec(spec) -> tuple[str, dict]:
-    """Un feed e' un URL oppure una coppia (URL, intestazioni aggiuntive)."""
+def feed_spec(spec) -> tuple[str, dict, float | None]:
+    """Un feed e' un URL, oppure (URL, intestazioni aggiuntive), oppure
+    (URL, intestazioni, periodo in secondi). Senza periodo: a ogni ciclo."""
     if isinstance(spec, (tuple, list)):
-        return spec[0], dict(spec[1])
-    return spec, {}
+        return spec[0], dict(spec[1]), (float(spec[2]) if len(spec) > 2 else None)
+    return spec, {}, None
 
 
 def fetch(url: str, timeout: float, headers: dict | None = None) -> tuple[int | None, bytes, str, str]:
@@ -228,11 +246,16 @@ def run(feeds: dict, outdir: str, duration_s: float, interval_s: float,
     rows: list[dict] = []
     deadline = time.monotonic() + duration_s
     cycle = 0
+    due: dict[str, float] = {}          # prossimo istante utile per i feed con periodo proprio
     try:
         while True:
             t0 = time.monotonic()
             for feed, spec in feeds.items():
-                url, headers = feed_spec(spec)
+                url, headers, period = feed_spec(spec)
+                if period is not None:
+                    if t0 < due.get(feed, 0.0):
+                        continue
+                    due[feed] = t0 + period - min(1.0, 0.1 * period)   # tolleranza sul ritmo dei cicli
                 when = utc_now()
                 t_req = time.monotonic()
                 status, data, error, lm = fetch(url, timeout_s, headers)

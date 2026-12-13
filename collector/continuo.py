@@ -10,13 +10,14 @@ alcune ore e, alla fine, il workflow avvia da solo l'esecuzione successiva
 
 In ogni blocco orario:
   - flussi GTFS-Realtime RSM e posizioni dei bus Cotral (BusOne) ogni 60 s
-    (thread principale);
+    (thread principale); dal 13/12/2026 anche Helsinki (HSL; aggiornamenti
+    delle corse ogni 300 s) e le posizioni ANM di Napoli (BusOne);
   - tabelloni Trenitalia ai minuti 12 e 42 (thread secondario);
   - fonti di contesto (avvisi RSM, avvisi RFI, scioperi, stato ferrovie
     Cotral, meteo), ciascuna con il proprio periodo (thread secondario);
   - al termine del blocco: verifica, cifratura, pubblicazione, manifest.
 Una volta al giorno, quando servono:
-  - dopo le 03:00 UTC: GTFS statici RSM, Cotral bus e Cotral ferrovie;
+  - dopo le 03:00 UTC: GTFS statici RSM, Cotral bus, Cotral ferrovie, HSL, ANM;
   - dopo le 03:00 UTC: archivio completo delle pubblicazioni WordPress di RSM;
   - dopo le 22:45 UTC: andamento dei treni visti nel giorno.
 """

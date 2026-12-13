@@ -59,7 +59,7 @@ def gtfs(path):
 
 
 def busone():
-    url, hdr = rsm_collect.feed_spec(rsm_collect.COTRAL_FEEDS["cotral_vehicle_positions"])
+    url, hdr, _ = rsm_collect.feed_spec(rsm_collect.COTRAL_FEEDS["cotral_vehicle_positions"])
     for i in range(3):
         st, data, err, _ = rsm_collect.fetch(url, 25, hdr)
         ts, n = rsm_collect.summarize_feed(data) if data else (None, None)
