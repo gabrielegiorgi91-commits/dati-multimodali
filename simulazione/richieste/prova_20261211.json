@@ -1,0 +1,10 @@
+{
+  "descrizione": "Prova del workflow: stesso caso del confronto locale intero/fette del 14/12/2026 (6 viaggiatori, primi 40 episodi, 2 fette). Il risultato deve coincidere con quello locale.",
+  "giorni": ["20261211"],
+  "viaggiatori": 6,
+  "fette": 2,
+  "seed": 101,
+  "durate_da": ["20261202", "20261203", "20261207"],
+  "dalle_ore": 5,
+  "limita_episodi": 40
+}
