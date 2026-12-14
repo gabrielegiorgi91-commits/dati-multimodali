@@ -10,6 +10,13 @@ whole episode window [earliest gap start, latest gap end] (`--truth episode`): o
 (missed runs travelling along the line) that closed stops for about twice their real gap and
 closed ~1,500 observed passages.
 
+Execution of a plan (fixed 14/12/2026). A plan names a line, not a vehicle: the traveller takes
+the first vehicle of the line, except one whose call at the boarding or alighting stop falls in
+a closure known to the view that made the plan (before, the ideal alert, planning the bus after
+the closure, boarded the one before and was carried past). A traveller carried past a closed
+stop is still on board: the new plan may keep the same vehicle, with no transfer buffer at that
+stop (before, the buffer lost the vehicle and, on a sparse line, left no plan: 'stranded').
+
 Physical observation (all decision makers): a traveller waiting for line L at stop b who
 sees a vehicle of L pass without stopping learns "L does not stop at b"; one on board whose
 alighting stop is skipped is carried to the next stop where the vehicle stops and learns
@@ -115,8 +122,10 @@ def close(net, rules, dirmap, drop_routes=frozenset(), keep=frozenset()):
 class Executor:
     """Real execution on the truth, with physical observation of skipped stops."""
 
-    def __init__(self, net):
+    def __init__(self, net, dirmap=None, original=None):
         self.net = net
+        self.dirmap = dirmap or {}
+        self.original = original or {}
         idx = defaultdict(list)
         for ti, t in enumerate(net.trips):
             for pos, c in enumerate(t.stops[:-1]):
@@ -125,10 +134,13 @@ class Executor:
         self.times = {k: [x[0] for x in v] for k, v in self.idx.items()}
         self.trip_pos = {t.trip_id: i for i, t in enumerate(net.trips)}
 
-    def ride(self, route, b, a, ready, limit, dest=None):
+    def ride(self, route, b, a, ready, limit, dest=None, known=None):
         """Board `route` at b, planned alighting a. `dest`: the traveller's final destination; a
-        traveller on board never rides past it when the vehicle actually stops there (it is seen)."""
-        r = self._ride(route, b, a, ready, limit)
+        traveller on board never rides past it when the vehicle actually stops there (it is seen).
+        `known`: closure rules (route, direction or None, stops, t0, t1) of the view that made the
+        plan; a vehicle whose call at b or at a falls in a known closure is not boarded (the
+        decision maker already knows it will not let the traveller on or off there)."""
+        r = self._ride(route, b, a, ready, limit, known)
         if dest is None or dest == a or r is None or r['kind'] != 'ride':
             return r
         tr = self.net.trips[self.trip_pos[r['trip']]]
@@ -140,7 +152,13 @@ class Executor:
             return r
         return dict(kind='ride', dep=r['dep'], arr=tr.stops[m].arr, stop=dest, trip=r['trip'], off_at_destination=a)
 
-    def _ride(self, route, b, a, ready, limit):
+    def known_closed(self, trip, call, known):
+        c = trip.stops[call]
+        s, d = self.original.get(c.stop, c.stop), self.dirmap.get(trip.trip_id)
+        return any(r[0] == trip.route_id and (r[1] is None or r[1] == d) and s in r[2] and r[3] <= c.arr <= r[4]
+                   for r in known)
+
+    def _ride(self, route, b, a, ready, limit, known=None):
         key = (route, b)
         if key not in self.idx:
             return None
@@ -151,6 +169,8 @@ class Executor:
             j = next((j for j in range(pos + 1, len(tr.stops)) if tr.stops[j].stop == a), None)
             if j is None:
                 continue                                  # this vehicle does not go to a
+            if known and (self.known_closed(tr, pos, known) or self.known_closed(tr, j, known)):
+                continue                                  # known not to serve b or a: wait for the next
             cb = tr.stops[pos]
             if cb.pickup == CLOSED:
                 return dict(kind='skip_board', at=dep, stop=b)
@@ -1109,7 +1129,7 @@ def main(argv=None):
 
     T = proj(truth)
     rT = router(T)
-    ex = Executor(T)
+    ex = Executor(T, dirmap, idx.original)
     S_proj = proj(sched)
     S_full = router(S_proj)
     by_speed = {V0: (S_full, rT)}
@@ -1200,6 +1220,7 @@ def main(argv=None):
         base = (timetable if policy == 'solo_orario' else feed).view(k, after=a.plan_horizon + 1800)
         r = router(proj(close(base, rules, dirmap, drop), foot_at(v)))
         r.n_dropped = len(drop)
+        r.rules = rules                                   # what this view knows closed (for boarding)
         cache[key] = r
         if len(cache) > 32:
             cache.popitem(last=False)
@@ -1209,18 +1230,21 @@ def main(argv=None):
         where, now, phase, lag, boards, revealed = o, t0, FRESH, False, 0, []
         events, replans, fallbacks, decisions, trail = [], 0, 0, [], []
 
+        known_now = []                                   # closure rules of the view behind the plan
+
         def plan():
             # The policy's own view first. If it offers nothing (a line-level alert removing
             # the only line, a closure believed to last), the recommendation falls back to the
             # plain view without alerts or learned closures: in practice the traveller waits
             # for the line, and the executor makes them wait until it stops again.
-            nonlocal fallbacks
+            nonlocal fallbacks, known_now
             base = 'solo_orario' if policy == 'solo_orario' else 'gps'
             for pol, rev in ((policy, revealed), (base, [])):
                 r = view(pol, now, rev, v)
                 r.K = max(0, K - boards)
                 p = r.route_many(where, now, [d], lag, initial_phase=phase)[d]
                 if p['status'] == 'found':
+                    known_now = r.rules
                     fallbacks += pol != policy or rev is not revealed
                     decisions.append(dict(at=now, where=where, view=pol, known=list(rev), arrival=p['arrival_sec'],
                                           legs=[(l['type'], l.get('route_id'), l['from'], l['to'], l['departure'],
@@ -1327,7 +1351,7 @@ def main(argv=None):
             else:
                 # a vehicle just seen not stopping here is not the one to wait for again (+1 s)
                 res = ex.ride(l['route_id'], where, l['to'], now + (buf if lag else 0) + (skip_here == (l['route_id'], where, now)),
-                              t0 + 3 * 3600, dest=d)
+                              t0 + 3 * 3600, dest=d, known=known_now)
                 if res is None:
                     return dict(status='line_not_available', events=events, decisions=decisions, trail=trail, thresholds=thr)
                 seen_at_stop = res['kind'] in ('skip_board', 'no_reach')
@@ -1350,7 +1374,10 @@ def main(argv=None):
                     if 'skipped' in res:
                         revealed.append((l['route_id'], idx.original.get(res['skipped'], res['skipped']), res['skipped_at']))
                         events.append(('saltata_discesa', l['route_id'], res['skipped'], res['skipped_at']))
-                        forced = True
+                        # carried past: the traveller is still on board and may stay on the same
+                        # vehicle, so no transfer buffer at this stop (with it the vehicle is lost
+                        # and, on a sparse line, no plan remains within the horizon)
+                        forced, lag = True, False
             if now > t0 + 3 * 3600:
                 return dict(status='too_long', events=events, decisions=decisions, trail=trail, thresholds=thr)
             if where != d and (forced or policy != 'solo_orario'):
