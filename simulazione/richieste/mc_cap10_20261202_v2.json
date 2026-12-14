@@ -1,0 +1,9 @@
+{
+  "descrizione": "Monte Carlo del cap. 10 rifatto dopo la correzione del 14/12 dell’esecuzione dei piani (7 decisori, discesa alla destinazione, verità per fermata): 2/12/2026, dati corretti (49 episodi forti dalle 10:45), 4 semi da 500 viaggiatori come il 5/12 e l'11/12, durate stimate sullo stesso giorno escludendo l'episodio.",
+  "giorni": ["20261202"],
+  "viaggiatori": 500,
+  "fette": 4,
+  "semi": [101, 102, 103, 104],
+  "cartella_d": "results_corretto_20261202",
+  "dalle_ore": 10.75
+}
