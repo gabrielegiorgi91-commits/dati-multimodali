@@ -92,7 +92,7 @@ jobs:
       - name: Decifratura delle fette
         run: |
           for d in "$RUNNER_TEMP"/scaricati/fetta-*; do
-            n=$(basename "$d"); n=${n#fetta-}; mkdir -p "$RUNNER_TEMP/fette/$n"
+            n=$(basename "$d"); n=${n#fetta-}; n=${n/-/_}; mkdir -p "$RUNNER_TEMP/fette/$n"   # fetta-<giorno>-<k> -> <giorno>_<k>
             openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:ARCHIVE_KEY -in "$d/fetta.tar.enc" \
               | tar -C "$RUNNER_TEMP/fette/$n" -xf -
           done
