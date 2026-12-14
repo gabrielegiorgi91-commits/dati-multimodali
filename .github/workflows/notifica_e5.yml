@@ -1,0 +1,33 @@
+# Avviso di fine simulazione: quando un'esecuzione di simulazione-e5 termina, apre una
+# segnalazione (issue) che cita il proprietario del repository, così GitHub gli manda un'email.
+# Nella segnalazione solo esito e link: nessun risultato (quelli restano cifrati in e5-risultati).
+name: notifica-e5
+on:
+  workflow_run:
+    workflows: [simulazione-e5]
+    types: [completed]
+permissions:
+  issues: write
+jobs:
+  avvisa:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ESITO: ${{ github.event.workflow_run.conclusion }}
+          TITOLO: ${{ github.event.workflow_run.display_title }}
+          URL: ${{ github.event.workflow_run.html_url }}
+          INIZIO: ${{ github.event.workflow_run.run_started_at }}
+          PROPRIETARIO: ${{ github.repository_owner }}
+        run: |
+          case "$ESITO" in success) e="riuscita";; failure) e="NON riuscita";; *) e="$ESITO";; esac
+          gh issue create -R "$GITHUB_REPOSITORY" \
+            --title "Simulazione E5 finita: $e" \
+            --body "@$PROPRIETARIO la simulazione è finita.
+
+          - Esito: **$e**
+          - Richiesta: $TITOLO
+          - Avviata: $INIZIO (UTC)
+          - Dettagli: $URL
+
+          I risultati sono cifrati nella release e5-risultati. Per scaricarli: \`bash cloud/scarica_risultati.sh <nome>\`."
