@@ -6,10 +6,11 @@
 #   3. scarica dalla release static-gtfs l'orario scelto per GIORNO (delays_report.json), lo
 #      decifra e controlla che l'impronta sia quella della copia locale usata in tesi
 #      (statici_sha256.txt nel pacchetto). Se qualcosa non torna si ferma.
-# Uso: bash simulazione/prendi_dati.sh RADICE GIORNO
+# Uso: bash simulazione/prendi_dati.sh RICHIESTA RADICE GIORNO
 set -euo pipefail
 : "${ARCHIVE_KEY:?Manca il segreto ARCHIVE_KEY}"
-RADICE=$1; GIORNO=$2
+RICHIESTA=$1; RADICE=$2; GIORNO=$3
+CARTELLA_D=$(python3 simulazione/piano.py "$RICHIESTA" --cartella-d "$GIORNO")
 mkdir -p "$RADICE" ~/disd_data/static
 cp -r simulazione/codice/. "$RADICE/"
 
@@ -23,10 +24,14 @@ echo "$(cat "$T/TAR_SHA256.txt")  $T/dati_e5.tar" | sha256sum -c --quiet
 tar -C "$RADICE" -xf "$T/dati_e5.tar"
 rm -rf "$T"
 
-F=$(python3 -c "
+# orario scelto dal delays_report.json della cartella D; senza report, quello del giorno stesso (come il simulatore)
+F=$(python3 -c '
 import json, sys
-r = json.load(open('$RADICE/D_previsione/results_giorni/$GIORNO/delays_report.json'))
-print(r.get('static_used', {}).get('$GIORNO', {}).get('file') or 'rsm_static_gtfs_$GIORNO.zip')")
+from pathlib import Path
+p, g = Path(sys.argv[1]), sys.argv[2]
+r = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+print(r.get("static_used", {}).get(g, {}).get("file") or f"rsm_static_gtfs_{g}.zip")
+' "$RADICE/$CARTELLA_D/delays_report.json" "$GIORNO")
 URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/static-gtfs/$F.enc"
 curl -sSfL -o "$RUNNER_TEMP/$F.enc" "$URL"
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:ARCHIVE_KEY -in "$RUNNER_TEMP/$F.enc" -out ~/disd_data/static/"$F"

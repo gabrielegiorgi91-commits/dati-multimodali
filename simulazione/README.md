@@ -34,19 +34,28 @@ Niente dati in chiaro nel repository: in chiaro ci sono solo il codice e i log, 
   "giorni": ["20261204", "20261205"],
   "viaggiatori": 100,
   "fette": 10,
-  "seed": 101,
+  "semi": [101],
   "durate_da": ["20261202", "20261203", "20261207"],
+  "cartella_d": "results_giorni/{giorno}",
   "dalle_ore": 5,
   "limita_episodi": 40
 }
 ```
 
+- **Lavori:** uno per ogni (giorno, seme, fetta). Ogni seme estrae `viaggiatori` viaggiatori indipendenti.
+- **`semi`:** può essere sostituito da `"seed": 101` per un solo seme.
+- **`durate_da`** è facoltativo. Se manca, le durate sono stimate sullo stesso giorno escludendo ogni volta l'episodio, come nel Monte Carlo del cap. 10.
+- **`cartella_d`** è facoltativo. Indica la cartella sotto `D_previsione/` e il valore predefinito è `results_giorni/{giorno}`. Per il cap. 10 si usa `results_corretto_20261202`.
 - **`limita_episodi`** è facoltativo e serve solo per le prove.
 - **Vincoli:**
   - `durate_da` non può contenere giorni simulati;
   - `fette` non può superare `viaggiatori`;
-  - `giorni` × `fette` non può superare 256.
+  - giorni × semi × fette non può superare 256.
 - **Lavori in parallelo:** al massimo 18 alla volta. GitHub ne consente 20 per account, e due restano liberi per la raccolta dati.
+- **Uscita:**
+  - `<giorno>/seme_<s>/`: fette unite e tabella del seme;
+  - `<giorno>/mc_requests_tutti_i_semi.csv` e `<giorno>/tabella.txt`: tutti i semi del giorno insieme;
+  - `tabella_tutti_i_giorni.txt`: tutti i giorni insieme, se sono più di uno.
 
 ## Perché il risultato è uguale a quello locale
 
