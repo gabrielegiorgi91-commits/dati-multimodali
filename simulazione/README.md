@@ -1,0 +1,56 @@
+# Simulazione E5 in cloud
+
+Esegue su GitHub Actions la simulazione E5 della tesi (decisori a confronto durante le
+interruzioni reali di Roma), divisa in fette che girano in parallelo.
+
+## Che cosa c'è qui
+
+| Percorso | Che cos'è |
+|---|---|
+| `codice/` | copia del codice del simulatore, con la stessa struttura della cartella di lavoro locale. Si aggiorna con `cloud/copia_codice.sh`, non a mano. |
+| `richieste/<nome>.json` | una richiesta per file. Aggiungerne una su `main` avvia il workflow `simulazione-e5`. |
+| `piano.py` | legge la richiesta, la controlla e prepara un lavoro per ogni coppia (giorno, fetta). |
+| `prendi_dati.sh` | prepara i dati di una fetta, controllando le impronte. |
+| `esegui_fetta.py` | lancia il simulatore con `--shard K/N`. |
+| `unisci_risultati.py` | unisce le fette di ogni giorno (`unisci_fette.py`) e scrive le tabelle (`e5_tabella.py`). |
+| `requisiti.txt` | versioni dei pacchetti, le stesse dell'ambiente locale. |
+
+## Dati
+
+Niente dati in chiaro nel repository: in chiaro ci sono solo il codice e i log, che riportano esiti e tempi ma non i dati.
+
+- **Ingressi:** il ramo `dati-cloud` contiene un pacchetto cifrato con `ARCHIVE_KEY`, diviso in parti da 45 MB e accompagnato dalle impronte SHA-256. Lo prepara `cloud/prepara_pacchetto.sh`. Contiene:
+  - i file di `D_previsione/results_giorni` per i giorni dal 2 all'11 dicembre 2026;
+  - i file fissi del modello di rete.
+- **Orari GTFS:** vengono dalla release `static-gtfs`. Il workflow verifica che l'impronta coincida con quella della copia locale usata in tesi, altrimenti si ferma.
+- **Uscite delle fette:** sono cifrate prima di diventare artefatti del workflow e si cancellano dopo 3 giorni.
+- **Risultati:** vanno nella release `e5-risultati`, nel file `<nome>.tar.enc`, cifrato. In locale si scaricano e si decifrano con `cloud/scarica_risultati.sh <nome>`.
+
+## Richiesta
+
+```json
+{
+  "descrizione": "testo libero",
+  "giorni": ["20261204", "20261205"],
+  "viaggiatori": 100,
+  "fette": 10,
+  "seed": 101,
+  "durate_da": ["20261202", "20261203", "20261207"],
+  "dalle_ore": 5,
+  "limita_episodi": 40
+}
+```
+
+- **`limita_episodi`** è facoltativo e serve solo per le prove.
+- **Vincoli:**
+  - `durate_da` non può contenere giorni simulati;
+  - `fette` non può superare `viaggiatori`;
+  - `giorni` × `fette` non può superare 256.
+- **Lavori in parallelo:** al massimo 18 alla volta. GitHub ne consente 20 per account, e due restano liberi per la raccolta dati.
+
+## Perché il risultato è uguale a quello locale
+
+- Ogni fetta ripete identica la selezione dei viaggiatori, poi simula solo il proprio blocco consecutivo nell'ordine dell'esecuzione intera.
+- `PYTHONHASHSEED=0` fissa l'ordine degli insiemi di Python.
+- `unisci_fette.py` si ferma se le fette non hanno selezionato esattamente gli stessi viaggiatori: confronta l'impronta SHA-256 dell'elenco.
+- Prova del 14/12/2026, 11 dicembre, 6 viaggiatori, 2 fette: tabella, riepilogo e tracce sono identici all'esecuzione intera. Cambiano solo i tempi di calcolo.

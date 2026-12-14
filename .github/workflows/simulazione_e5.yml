@@ -1,0 +1,116 @@
+# Simulazione E5 (tesi, cap. 10) divisa in fette parallele.
+# Si avvia aggiungendo un file simulazione/richieste/<nome>.json su main (o a mano con il nome).
+# Dati in ingresso: ramo dati-cloud (pacchetto cifrato) e release static-gtfs (orari cifrati).
+# Risultati: release e5-risultati, file <nome>.tar.enc cifrato con ARCHIVE_KEY.
+# Nel log pubblico compaiono solo esiti e tempi, mai dati o risultati.
+name: simulazione-e5
+on:
+  push:
+    branches: [main]
+    paths: ["simulazione/richieste/*.json"]
+  workflow_dispatch:
+    inputs:
+      richiesta:
+        description: "Nome della richiesta (file simulazione/richieste/<nome>.json, senza .json)"
+        required: true
+permissions:
+  contents: write
+concurrency:
+  group: simulazione-e5
+  cancel-in-progress: false
+jobs:
+  piano:
+    runs-on: ubuntu-latest
+    outputs:
+      nome: ${{ steps.p.outputs.nome }}
+      matrice: ${{ steps.p.outputs.matrice }}
+      fette: ${{ steps.p.outputs.fette }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - id: p
+        run: |
+          if [ -n "${{ inputs.richiesta }}" ]; then
+            f="simulazione/richieste/${{ inputs.richiesta }}.json"
+          else
+            f=$(git diff --name-only --diff-filter=AM HEAD~1 HEAD -- 'simulazione/richieste/*.json')
+          fi
+          [ "$(printf '%s\n' "$f" | grep -c .)" = 1 ] || { echo "serve esattamente una richiesta, trovate: $f"; exit 1; }
+          python3 simulazione/piano.py "$f" | tee -a "$GITHUB_OUTPUT"
+
+  simula:
+    needs: piano
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 18          # 20 lavori contemporanei per account: ne restano liberi per la raccolta
+      matrix:
+        include: ${{ fromJSON(needs.piano.outputs.matrice) }}
+    env:
+      ARCHIVE_KEY: ${{ secrets.ARCHIVE_KEY }}
+      RICHIESTA: simulazione/richieste/${{ needs.piano.outputs.nome }}.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.14", cache: pip, cache-dependency-path: simulazione/requisiti.txt }
+      - run: pip install -r simulazione/requisiti.txt
+      - name: Dati (ramo dati-cloud, cifrati)
+        run: bash simulazione/prendi_dati.sh "$RUNNER_TEMP/radice" "${{ matrix.giorno }}"
+      - name: Simulazione della fetta
+        run: python simulazione/esegui_fetta.py "$RICHIESTA" "${{ matrix.giorno }}" "${{ matrix.k }}" "$RUNNER_TEMP/radice" "$RUNNER_TEMP/out"
+      - name: Cifratura dell'esito
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/out" "$RUNNER_TEMP/up"
+          tar -C "$RUNNER_TEMP/out" -cf "$RUNNER_TEMP/fetta.tar" .
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:ARCHIVE_KEY \
+            -in "$RUNNER_TEMP/fetta.tar" -out "$RUNNER_TEMP/up/fetta.tar.enc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fetta-${{ matrix.giorno }}-${{ matrix.k }}
+          path: ${{ runner.temp }}/up/fetta.tar.enc
+          retention-days: 3
+
+  unisci:
+    needs: [piano, simula]
+    if: ${{ !cancelled() && needs.piano.result == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      ARCHIVE_KEY: ${{ secrets.ARCHIVE_KEY }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      NOME: ${{ needs.piano.outputs.nome }}
+      RICHIESTA: simulazione/richieste/${{ needs.piano.outputs.nome }}.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.14", cache: pip, cache-dependency-path: simulazione/requisiti.txt }
+      - run: pip install -r simulazione/requisiti.txt
+      - uses: actions/download-artifact@v4
+        with: { pattern: "fetta-*", path: "${{ runner.temp }}/scaricati" }
+      - name: Decifratura delle fette
+        run: |
+          for d in "$RUNNER_TEMP"/scaricati/fetta-*; do
+            n=$(basename "$d"); n=${n#fetta-}; mkdir -p "$RUNNER_TEMP/fette/$n"
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:ARCHIVE_KEY -in "$d/fetta.tar.enc" \
+              | tar -C "$RUNNER_TEMP/fette/$n" -xf -
+          done
+      - name: Unione e tabelle
+        id: u
+        continue-on-error: true
+        run: python simulazione/unisci_risultati.py "$RICHIESTA" simulazione/codice "$RUNNER_TEMP/fette" "$RUNNER_TEMP/ris/$NOME"
+      - name: Pubblicazione cifrata (release e5-risultati)
+        run: |
+          tar -C "$RUNNER_TEMP/ris" -cf "$RUNNER_TEMP/$NOME.tar" "$NOME"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:ARCHIVE_KEY \
+            -in "$RUNNER_TEMP/$NOME.tar" -out "$RUNNER_TEMP/$NOME.tar.enc"
+          gh release view e5-risultati >/dev/null 2>&1 || gh release create e5-risultati --title "Risultati simulazione E5" \
+            --notes "Risultati cifrati (AES-256) delle simulazioni E5 della tesi Master DISD. Un file per richiesta (simulazione/richieste)."
+          gh release upload e5-risultati "$RUNNER_TEMP/$NOME.tar.enc" --clobber
+          echo "pubblicato $NOME.tar.enc ($(stat -c %s "$RUNNER_TEMP/$NOME.tar.enc") byte)"
+      - name: Esito
+        if: steps.u.outcome != 'success'
+        run: |
+          echo "unione non riuscita per almeno un giorno: vedi unione.txt nei risultati"
+          exit 1

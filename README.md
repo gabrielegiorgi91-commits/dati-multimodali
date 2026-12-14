@@ -72,6 +72,12 @@ URL principali:
 
 Su Windows `openssl` è incluso in Git for Windows (Git Bash).
 
+## Simulazione E5 (tesi)
+
+Dal 14/12/2026 il workflow `simulazione-e5` esegue in cloud la simulazione E5 della tesi.
+Il simulatore viene diviso in fette parallele; codice e istruzioni sono in `simulazione/`.
+I dati in ingresso sono cifrati nel ramo `dati-cloud`. I risultati sono cifrati nella release `e5-risultati`.
+
 ## Limiti noti
 
 - GitHub può ritardare o saltare avvii pianificati; tra due sessioni orarie restano
