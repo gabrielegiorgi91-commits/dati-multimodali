@@ -11,8 +11,10 @@ whole episode window [earliest gap start, latest gap end] (`--truth episode`): o
 closed ~1,500 observed passages.
 
 Execution of a plan (fixed 14/12/2026). A plan names a line, not a vehicle: the traveller takes
-the first vehicle of the line, except one whose call at the boarding or alighting stop falls in
-a closure known to the view that made the plan (before, the ideal alert, planning the bus after
+the first vehicle of the line, except one whose call at the boarding or alighting stop the view
+that made the plan closed (the same (trip, stop) calls, not the same time windows, since the
+view's feed times can differ from the true ones); if every vehicle left is one of those, the
+first that comes (before, the ideal alert, planning the bus after
 the closure, boarded the one before and was carried past). A traveller carried past a closed
 stop is still on board: the new plan may keep the same vehicle, with no transfer buffer at that
 stop (before, the buffer lost the vehicle and, on a sparse line, left no plan: 'stranded').
@@ -87,13 +89,15 @@ from duration_rule import DurationRule  # noqa: E402
 def close(net, rules, dirmap, drop_routes=frozenset(), keep=frozenset()):
     """Copy of ``net`` where calls matching a rule cannot be used, and trips of
     ``drop_routes`` are removed. rule = (route, direction or None, stops, t0, t1).
-    ``keep``: (trip_id, call index) never closed (calls the GPS saw served)."""
+    ``keep``: (trip_id, call index) never closed (calls the GPS saw served).
+    The copy records ``closed_calls``: the (trip_id, stop) pairs this call closed."""
     from network import Network, Trip, StopCall
     by_route = defaultdict(list)
     for r in rules:
         by_route[r[0]].append(r)
     n = Network()
     n.stops = net.stops
+    closed_calls = set()
     for t in net.trips:
         if t.route_id in drop_routes:
             continue
@@ -105,6 +109,7 @@ def close(net, rules, dirmap, drop_routes=frozenset(), keep=frozenset()):
                 if (t.trip_id, j) not in keep and any(
                         (r[1] is None or r[1] == d) and c.stop in r[2] and r[3] <= c.arr <= r[4] for r in rr):
                     calls.append(StopCall(c.stop, c.arr, c.dep, CLOSED, CLOSED))
+                    closed_calls.add((t.trip_id, c.stop))
                     changed = True
                 else:
                     calls.append(c)
@@ -116,6 +121,7 @@ def close(net, rules, dirmap, drop_routes=frozenset(), keep=frozenset()):
             if c.pickup == 0:
                 n.boardings[c.stop].append((q, z, c.dep))
     n.stats = dict(net.stats, closed_rules=len(rules), dropped_routes=len(drop_routes))
+    n.closed_calls = frozenset(closed_calls)
     return n
 
 
@@ -137,10 +143,15 @@ class Executor:
     def ride(self, route, b, a, ready, limit, dest=None, known=None):
         """Board `route` at b, planned alighting a. `dest`: the traveller's final destination; a
         traveller on board never rides past it when the vehicle actually stops there (it is seen).
-        `known`: closure rules (route, direction or None, stops, t0, t1) of the view that made the
-        plan; a vehicle whose call at b or at a falls in a known closure is not boarded (the
-        decision maker already knows it will not let the traveller on or off there)."""
+        `known`: the (trip_id, stop) calls closed in the view that made the plan; a vehicle whose
+        call at b or at a is among them is not boarded (the decision maker already knows it will
+        not let the traveller on or off there). Calls, not time windows: the view closed them on
+        its own (feed) times, which can differ from the true ones. Knowledge only chooses among
+        the vehicles: if every vehicle left is known closed, the traveller takes the first one
+        that comes (the view can be wrong: the ideal alert closes calls the GPS saw served)."""
         r = self._ride(route, b, a, ready, limit, known)
+        if r is None and known:
+            r = self._ride(route, b, a, ready, limit)
         if dest is None or dest == a or r is None or r['kind'] != 'ride':
             return r
         tr = self.net.trips[self.trip_pos[r['trip']]]
@@ -154,9 +165,7 @@ class Executor:
 
     def known_closed(self, trip, call, known):
         c = trip.stops[call]
-        s, d = self.original.get(c.stop, c.stop), self.dirmap.get(trip.trip_id)
-        return any(r[0] == trip.route_id and (r[1] is None or r[1] == d) and s in r[2] and r[3] <= c.arr <= r[4]
-                   for r in known)
+        return (trip.trip_id, self.original.get(c.stop, c.stop)) in known
 
     def _ride(self, route, b, a, ready, limit, known=None):
         key = (route, b)
@@ -1218,9 +1227,10 @@ def main(argv=None):
                 rules += [(x.route, x.direction_id, frozenset([s]), t0, t1)
                           for x in ep.itertuples() if x.s <= k for s, t0, t1 in x.windows]
         base = (timetable if policy == 'solo_orario' else feed).view(k, after=a.plan_horizon + 1800)
-        r = router(proj(close(base, rules, dirmap, drop), foot_at(v)))
+        closed = close(base, rules, dirmap, drop)
+        r = router(proj(closed, foot_at(v)))
         r.n_dropped = len(drop)
-        r.rules = rules                                   # what this view knows closed (for boarding)
+        r.known_calls = closed.closed_calls               # what this view knows closed (for boarding)
         cache[key] = r
         if len(cache) > 32:
             cache.popitem(last=False)
@@ -1230,7 +1240,7 @@ def main(argv=None):
         where, now, phase, lag, boards, revealed = o, t0, FRESH, False, 0, []
         events, replans, fallbacks, decisions, trail = [], 0, 0, [], []
 
-        known_now = []                                   # closure rules of the view behind the plan
+        known_now = frozenset()                          # calls known closed by the view behind the plan
 
         def plan():
             # The policy's own view first. If it offers nothing (a line-level alert removing
@@ -1244,7 +1254,7 @@ def main(argv=None):
                 r.K = max(0, K - boards)
                 p = r.route_many(where, now, [d], lag, initial_phase=phase)[d]
                 if p['status'] == 'found':
-                    known_now = r.rules
+                    known_now = r.known_calls
                     fallbacks += pol != policy or rev is not revealed
                     decisions.append(dict(at=now, where=where, view=pol, known=list(rev), arrival=p['arrival_sec'],
                                           legs=[(l['type'], l.get('route_id'), l['from'], l['to'], l['departure'],
