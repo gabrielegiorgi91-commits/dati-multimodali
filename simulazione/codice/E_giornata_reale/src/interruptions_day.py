@@ -96,7 +96,11 @@ def close(net, rules, dirmap, drop_routes=frozenset(), keep=frozenset()):
     """Copy of ``net`` where calls matching a rule cannot be used, and trips of
     ``drop_routes`` are removed. rule = (route, direction or None, stops, t0, t1).
     ``keep``: (trip_id, call index) never closed (calls the GPS saw served).
-    The copy records ``closed_calls``: the (trip_id, stop) pairs this call closed."""
+    The copy records ``closed_calls``: the (trip_id, stop, k) calls this call closed, k = how many
+    earlier calls of the same trip stop at that stop (0 for the first pass). The pass number keeps
+    apart the two calls of a loop trip at the same stop: closing the first must not make the second,
+    open one look closed (15/12/2026: line 908, trip passing VINOVO/BEINASCO closed at 15:03 and
+    open at 15:18)."""
     from network import Network, Trip, StopCall
     by_route = defaultdict(list)
     for r in rules:
@@ -110,12 +114,14 @@ def close(net, rules, dirmap, drop_routes=frozenset(), keep=frozenset()):
         rr = by_route.get(t.route_id)
         if rr:
             d = dirmap.get(t.trip_id)
-            calls, changed = [], False
+            calls, changed, seen = [], False, defaultdict(int)
             for j, c in enumerate(t.stops):
+                k = seen[c.stop]
+                seen[c.stop] += 1
                 if (t.trip_id, j) not in keep and any(
                         (r[1] is None or r[1] == d) and c.stop in r[2] and r[3] <= c.arr <= r[4] for r in rr):
                     calls.append(StopCall(c.stop, c.arr, c.dep, CLOSED, CLOSED))
-                    closed_calls.add((t.trip_id, c.stop))
+                    closed_calls.add((t.trip_id, c.stop, k))
                     changed = True
                 else:
                     calls.append(c)
@@ -170,8 +176,11 @@ class Executor:
         return dict(kind='ride', dep=r['dep'], arr=tr.stops[m].arr, stop=dest, trip=r['trip'], off_at_destination=a)
 
     def known_closed(self, trip, call, known):
-        c = trip.stops[call]
-        return (trip.trip_id, self.original.get(c.stop, c.stop)) in known
+        # the call as the view recorded it: (trip, original stop, pass number at that stop)
+        o = lambda x: self.original.get(x.stop, x.stop)
+        s = o(trip.stops[call])
+        k = sum(1 for x in trip.stops[:call] if o(x) == s)
+        return (trip.trip_id, s, k) in known
 
     def _ride(self, route, b, a, ready, limit, known=None):
         key = (route, b)
