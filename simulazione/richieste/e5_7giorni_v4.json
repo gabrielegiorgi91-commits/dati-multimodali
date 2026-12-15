@@ -1,0 +1,9 @@
+{
+  "descrizione": "E5 sui sette giorni (4, 5, 6, 8, 9, 10, 11/12/2026) con il simulatore v4 (15/12 sera): come e5_7giorni_v3, più la correzione delle corse ad anello (chiamate chiuse note indicizzate per corsa, fermata e numero di passaggio). 100 viaggiatori per giorno, seme 101, dalle 5:00, durate stimate sui feriali 2, 3, 7/12.",
+  "giorni": ["20261204", "20261205", "20261206", "20261208", "20261209", "20261210", "20261211"],
+  "viaggiatori": 100,
+  "fette": 2,
+  "seed": 101,
+  "durate_da": ["20261202", "20261203", "20261207"],
+  "dalle_ore": 5
+}

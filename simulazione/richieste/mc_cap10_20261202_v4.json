@@ -1,0 +1,9 @@
+{
+  "descrizione": "Monte Carlo del cap. 10 con il simulatore v4 (15/12 sera): come mc_cap10_20261202_v3, più la correzione delle corse ad anello (le chiamate chiuse note sono indicizzate per corsa, fermata e numero di passaggio: chiudere il primo passaggio di una corsa da una fermata non chiude più il secondo; caso della linea 908). 2/12/2026, 49 episodi forti dalle 10:45, 4 semi da 500 viaggiatori, durate stimate sullo stesso giorno escludendo l'episodio.",
+  "giorni": ["20261202"],
+  "viaggiatori": 500,
+  "fette": 4,
+  "semi": [101, 102, 103, 104],
+  "cartella_d": "results_corretto_20261202",
+  "dalle_ore": 10.75
+}
