@@ -47,6 +47,7 @@ Niente dati in chiaro nel repository: in chiaro ci sono solo il codice e i log, 
 - **`durate_da`** è facoltativo. Se manca, le durate sono stimate sullo stesso giorno escludendo ogni volta l'episodio, come nel Monte Carlo del cap. 10.
 - **`cartella_d`** è facoltativo. Indica la cartella sotto `D_previsione/` e il valore predefinito è `results_giorni/{giorno}`. Per il cap. 10 si usa `results_corretto_20261202`.
 - **`limita_episodi`** è facoltativo e serve solo per le prove.
+- **`citta`** è facoltativo (dal 15/12/2026): `roma` (predefinita), `helsinki` o `napoli`. Il simulatore gira con `DISD_CITTA` e la `cartella_d` predefinita diventa `results_citta/<citta>/{giorno}`.
 - **Vincoli:**
   - `durate_da` non può contenere giorni simulati;
   - `fette` non può superare `viaggiatori`;

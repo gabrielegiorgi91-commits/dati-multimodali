@@ -28,7 +28,7 @@ def main():
         cmd += ['--durations-from', *[str(radice / cartella_d(r, g)) for g in r['durate_da']]]
     if r.get('limita_episodi'):
         cmd += ['--limit-episodes', str(r['limita_episodi'])]
-    env = dict(os.environ, PYTHONHASHSEED='0')     # stessa selezione in ogni fetta
+    env = dict(os.environ, PYTHONHASHSEED='0', DISD_CITTA=r['citta'])   # stessa selezione in ogni fetta; città
     t = time.time()
     with open(uscita / 'log.txt', 'w', encoding='utf-8') as out, open(uscita / 'err.txt', 'w', encoding='utf-8') as err:
         rc = subprocess.run(cmd, cwd=radice / 'E_giornata_reale', stdout=out, stderr=err, env=env).returncode

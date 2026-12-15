@@ -15,6 +15,8 @@ Campi della richiesta (vedi simulazione/README.md):
                 predefinita "results_giorni/{giorno}"
   dalle_ore     ora da cui partono gli episodi (predefinita 5)
   limita_episodi  facoltativo: solo i primi N episodi (prove)
+  citta         facoltativo (dal 15/12/2026): roma (predefinita), helsinki o napoli; il simulatore
+                gira con DISD_CITTA=citta e la cartella_d predefinita diventa results_citta/<citta>/{giorno}
 """
 import json
 import re
@@ -23,6 +25,7 @@ from pathlib import Path
 
 MAX_LAVORI = 256          # limite di GitHub per una matrice
 GIORNO = re.compile(r'^\d{8}$')
+CITTA = ('roma', 'helsinki', 'napoli')
 
 
 def leggi(path):
@@ -44,7 +47,10 @@ def leggi(path):
     semi = r.get('semi')
     if not semi or not all(isinstance(s, int) and s >= 1 for s in semi) or len(set(semi)) != len(semi):
         errori.append('semi: elenco di interi positivi diversi')
-    cd = r.get('cartella_d', 'results_giorni/{giorno}')
+    r.setdefault('citta', 'roma')
+    if r['citta'] not in CITTA:
+        errori.append(f'citta: una fra {", ".join(CITTA)}')
+    cd = r.get('cartella_d', 'results_giorni/{giorno}' if r['citta'] == 'roma' else f"results_citta/{r['citta']}/{{giorno}}")
     if not re.match(r'^[A-Za-z0-9_{}/\-]+$', cd) or '..' in cd:
         errori.append('cartella_d: solo lettere, cifre, _, -, / e {giorno}')
     if not errori and r['fette'] > r['viaggiatori']:
