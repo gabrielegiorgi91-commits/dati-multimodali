@@ -1,0 +1,10 @@
+{
+  "descrizione": "Seconda prova a Helsinki. Correzione: nel GTFS di HSL le fermate senza stazione hanno parent_station uguale a uno spazio, che la prima prova contava come un'unica stazione (60 milioni di collegamenti a 300 s fra quasi tutte le fermate); ora i collegamenti di stazione sono quelli dei 115 gruppi veri. Codice anche con le chiamate chiuse per corsa, fermata e passaggio. Prova piccola di E5 a Helsinki (HSL), 14/12/2026: 6 viaggiatori, primi 20 episodi, 2 fette; durate stimate sullo stesso giorno escludendo l'episodio (un solo giorno completo). Controlla che il simulatore giri sulla città, non dà risultati da tesi.",
+  "citta": "helsinki",
+  "giorni": ["20261214"],
+  "viaggiatori": 6,
+  "fette": 2,
+  "seed": 101,
+  "dalle_ore": 5,
+  "limita_episodi": 20
+}
