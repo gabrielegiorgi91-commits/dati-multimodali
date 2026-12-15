@@ -1,0 +1,10 @@
+{
+  "descrizione": "Prova piccola di E5 a Helsinki (HSL), 14/12/2026: 6 viaggiatori, primi 20 episodi, 2 fette; durate stimate sullo stesso giorno escludendo l'episodio (un solo giorno completo). Controlla che il simulatore giri sulla città, non dà risultati da tesi.",
+  "citta": "helsinki",
+  "giorni": ["20261214"],
+  "viaggiatori": 6,
+  "fette": 2,
+  "seed": 101,
+  "dalle_ore": 5,
+  "limita_episodi": 20
+}
