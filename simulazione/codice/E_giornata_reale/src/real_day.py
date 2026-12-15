@@ -355,9 +355,13 @@ def footpaths_city(root: Path, idx, static_zip: Path, osm_parquet: Path, city: s
                     if i != j:
                         link(sid[i], sid[j], station_s, straight(i, j), MACRO, 'station_parent')
     else:
-        from scipy.spatial import cKDTree
+        # pairs within station_m on a local plane, in numpy (the cloud simulator has no scipy)
         P = np.c_[np.radians(lon) * math.cos(math.radians(lat.mean())), np.radians(lat)] * 6371000
-        for i, j in cKDTree(P).query_pairs(station_m):
+        near = []
+        for i in range(len(P)):
+            d2 = ((P[i + 1:] - P[i]) ** 2).sum(axis=1)
+            near += [(i, i + 1 + int(j)) for j in np.where(d2 <= station_m ** 2)[0]]
+        for i, j in near:
             mi, mj = idx.modes.get(sid[i], set()), idx.modes.get(sid[j], set())
             if mi and mj and mi != mj:
                 d = straight(i, j)
