@@ -347,8 +347,11 @@ def footpaths_city(root: Path, idx, static_zip: Path, osm_parquet: Path, city: s
         return float(2 * 6371000 * np.arcsin(np.sqrt(h)))
 
     if city == 'helsinki':
-        par = stops.get('parent_station', pd.Series(index=stops.index, dtype=str))
-        for _, g in stops[par.notna() & (par != '')].groupby(par):
+        # HSL writes ' ' (a space) for a stop with no parent: stripped, or 7,945 of the 8,381 stops
+        # form one group and become all linked to each other at station_s (60 million links; first
+        # Helsinki test in the cloud, 15/12/2026)
+        par = stops.get('parent_station', pd.Series(index=stops.index, dtype=str)).fillna('').str.strip()
+        for _, g in stops[par != ''].groupby(par[par != '']):
             ii = list(g.index)
             for i in ii:
                 for j in ii:

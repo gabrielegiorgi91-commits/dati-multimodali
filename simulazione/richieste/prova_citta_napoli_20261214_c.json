@@ -1,0 +1,10 @@
+{
+  "descrizione": "Terza prova a Napoli (la seconda è stata annullata in coda prima di partire). Codice con le correzioni del 15/12: rete di Napoli senza scipy, chiamate chiuse per corsa, fermata e passaggio. Prova piccola di E5 a Napoli (ANM via BusOne), 14/12/2026: 6 viaggiatori, primi 20 episodi, 2 fette; durate stimate sullo stesso giorno escludendo l'episodio (un solo giorno completo). Controlla che il simulatore giri sulla città, non dà risultati da tesi.",
+  "citta": "napoli",
+  "giorni": ["20261214"],
+  "viaggiatori": 6,
+  "fette": 2,
+  "seed": 101,
+  "dalle_ore": 5,
+  "limita_episodi": 20
+}
