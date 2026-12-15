@@ -1,0 +1,9 @@
+{
+  "descrizione": "E5 sui sette giorni (4, 5, 6, 8, 9, 10, 11/12/2026) con il simulatore definitivo del 15/12 (correzioni dell'esecuzione dei piani: 1) non si sale su un mezzo di cui la vista ha chiuso la coppia (corsa, fermata) di salita o di discesa; 2) chi è portato oltre una fermata chiusa può restare a bordo; 3) se tutti i mezzi rimasti sono noti chiusi si prende il primo che passa). Stessi parametri di e5_7giorni_v2 e delle corse locali del 13-14/12: 100 viaggiatori per giorno, seme 101, dalle 5:00, durate stimate sui feriali 2, 3, 7/12.",
+  "giorni": ["20261204", "20261205", "20261206", "20261208", "20261209", "20261210", "20261211"],
+  "viaggiatori": 100,
+  "fette": 2,
+  "seed": 101,
+  "durate_da": ["20261202", "20261203", "20261207"],
+  "dalle_ore": 5
+}
