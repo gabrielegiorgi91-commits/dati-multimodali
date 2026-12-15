@@ -29,7 +29,26 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-MODE = {'0': 'tram', '1': 'metro', '2': 'rail', '3': 'bus', '11': 'bus', '12': 'rail'}
+MODE = {'0': 'tram', '1': 'metro', '2': 'rail', '3': 'bus', '11': 'bus', '12': 'rail',
+        '4': 'ferry', '5': 'funicular', '6': 'funicular', '7': 'funicular'}
+
+
+def mode_of(route_type) -> str:
+    """Mode of a GTFS route_type, basic or extended (HSL: 701-704 bus, 109 commuter rail, 900
+    light rail). Rome uses only 0, 1 and 3, so its modes are those of MODE as before 15/12/2026.
+    'rail' is the guarded mode of RailGuardRouter (a change after a train needs a connector)."""
+    t = str(route_type)
+    if t in MODE:
+        return MODE[t]
+    try:
+        x = int(t)
+    except ValueError:
+        return 'bus'
+    for lo, hi, m in ((100, 199, 'rail'), (200, 299, 'bus'), (400, 499, 'metro'), (700, 899, 'bus'),
+                      (900, 999, 'tram'), (1000, 1299, 'ferry'), (1300, 1499, 'funicular')):
+        if lo <= x <= hi:
+            return m
+    return 'bus'
 
 
 def _paths(root: Path):
@@ -49,17 +68,25 @@ def scheduled(root: Path, static_zip: Path, date: str):
     """Network object (V09 format) of the RSM static GTFS for one service date."""
     _paths(root)
     from network import Network, Trip, StopCall
+    import citta                                   # D_previsione/src, on the path after _paths
     z = zipfile.ZipFile(static_zip)
-    cd = pd.read_csv(z.open('calendar_dates.txt'), dtype=str)
-    services = set(cd[(cd.date == date) & (cd.exception_type == '1')].service_id)
+    services = citta.active_services(z, date)     # Rome: calendar_dates.txt only, as before
     routes = pd.read_csv(z.open('routes.txt'), dtype=str)
-    rmode = dict(zip(routes.route_id, routes.route_type.map(MODE).fillna('bus')))
+    rmode = dict(zip(routes.route_id, routes.route_type.map(mode_of)))
     trips = pd.read_csv(z.open('trips.txt'), dtype=str)
     trips = trips[trips.service_id.isin(services)]
-    st = pd.read_csv(z.open('stop_times.txt'), dtype=str,
-                     usecols=['trip_id', 'stop_sequence', 'stop_id', 'arrival_time', 'departure_time',
-                              'pickup_type', 'drop_off_type'])
-    st = st[st.trip_id.isin(set(trips.trip_id))]
+    # read in chunks keeping only the day's trips (15/12/2026: the HSL timetable covers months and
+    # read whole took over 3 GB); same rows and order as the former single read
+    keep = set(trips.trip_id)
+    cols = ['trip_id', 'stop_sequence', 'stop_id', 'arrival_time', 'departure_time']
+    head = pd.read_csv(z.open('stop_times.txt'), nrows=0).columns
+    cols += [c for c in ('pickup_type', 'drop_off_type') if c in head]
+    st = pd.concat([c[c.trip_id.isin(keep)] for c in
+                    pd.read_csv(z.open('stop_times.txt'), dtype=str, usecols=cols, chunksize=1_000_000)],
+                   ignore_index=True)
+    for c in ('pickup_type', 'drop_off_type'):
+        if c not in st:
+            st[c] = '0'
     st['seq'] = st.stop_sequence.astype(int)
     st = st.sort_values(['trip_id', 'seq'])
     stops = pd.read_csv(z.open('stops.txt'), dtype=str)
@@ -266,4 +293,83 @@ def footpaths(root: Path, idx, profile: str | None = 'centrale'):
         if x.from_node in idx.stops and x.to_node in idx.stops:
             foot[x.from_node].append((x.to_node, 90, 0, 'candidate', MACRO))
             kept['same_id'] += 1
+    return foot, anchors, dict(kept)
+
+
+def footpaths_city(root: Path, idx, static_zip: Path, osm_parquet: Path, city: str,
+                   radius=400, station_m=150, station_s=300, same_id_s=90):
+    """Walking network of another city (15/12/2026), in place of the B3 network of Rome, which
+    exists only for Rome. Declared rules, not validated on the ground:
+      surface   every pair of stops within `radius` m ON FOOT along the OpenStreetMap streets
+                (src/osm_walks.py --city), both directions, ceil(d / 1.2) + 90 s as q1;
+      station   Helsinki: the stops of one parent_station group of the GTFS (terminals, metro
+                and train stations), Naples (no stations in the GTFS): stops of different modes
+                within `station_m` m in a straight line; `station_s` s, as the macro links of Rome
+                without modelled times, opaque (not chained to a walk);
+      same ID   a stop ID served by several modes: its mode nodes linked at `same_id_s` s, as the
+                22 same-ID links of Rome (there reviewed one by one, here all of them).
+    Endpoints of a stop served by several modes: every mode node of it."""
+    _paths(root)
+    from composition import MACRO, SURFACE
+    foot = defaultdict(list)
+    anchors, kept = set(), defaultdict(int)
+
+    def nodes(s):
+        if s in idx.mixed:
+            return [idx.id(s, m) for m in sorted(idx.modes[s])]
+        return [s] if s in idx.stops and idx.modes.get(s) else []
+
+    seen = set()
+
+    def link(a, b, dt, d, method, what):
+        for x in nodes(a):
+            for y in nodes(b):
+                if x != y and (x, y) not in seen:
+                    seen.add((x, y))
+                    foot[x].append((y, int(dt), float(d), 'candidate', method))
+                    kept[what] += 1
+                    if method == SURFACE:
+                        anchors.update((x, y))
+
+    w = pd.read_parquet(osm_parquet)
+    w = w[w.osm_m <= radius]
+    for sa, sb, dm in zip('urban:' + w.stop_a, 'urban:' + w.stop_b, w.osm_m):
+        t = math.ceil(float(dm) / 1.2) + 90
+        link(sa, sb, t, dm, SURFACE, 'surface_osm')
+        link(sb, sa, t, dm, SURFACE, 'surface_osm')
+    stops = pd.read_csv(zipfile.ZipFile(static_zip).open('stops.txt'), dtype=str)
+    lat, lon = stops.stop_lat.astype(float).to_numpy(), stops.stop_lon.astype(float).to_numpy()
+    sid = ('urban:' + stops.stop_id).to_numpy()
+
+    def straight(i, j):
+        la, lb = np.radians(lat[i]), np.radians(lat[j])
+        h = (np.sin((lb - la) / 2) ** 2 + np.cos(la) * np.cos(lb) * np.sin(np.radians(lon[j] - lon[i]) / 2) ** 2)
+        return float(2 * 6371000 * np.arcsin(np.sqrt(h)))
+
+    if city == 'helsinki':
+        par = stops.get('parent_station', pd.Series(index=stops.index, dtype=str))
+        for _, g in stops[par.notna() & (par != '')].groupby(par):
+            ii = list(g.index)
+            for i in ii:
+                for j in ii:
+                    if i != j:
+                        link(sid[i], sid[j], station_s, straight(i, j), MACRO, 'station_parent')
+    else:
+        from scipy.spatial import cKDTree
+        P = np.c_[np.radians(lon) * math.cos(math.radians(lat.mean())), np.radians(lat)] * 6371000
+        for i, j in cKDTree(P).query_pairs(station_m):
+            mi, mj = idx.modes.get(sid[i], set()), idx.modes.get(sid[j], set())
+            if mi and mj and mi != mj:
+                d = straight(i, j)
+                if d <= station_m:
+                    link(sid[i], sid[j], station_s, d, MACRO, 'station_modes')
+                    link(sid[j], sid[i], station_s, d, MACRO, 'station_modes')
+    for s in idx.mixed:
+        ms = [idx.id(s, m) for m in sorted(idx.modes[s])]
+        for x in ms:
+            for y in ms:
+                if x != y and (x, y) not in seen:
+                    seen.add((x, y))
+                    foot[x].append((y, same_id_s, 0.0, 'candidate', MACRO))
+                    kept['same_id'] += 1
     return foot, anchors, dict(kept)

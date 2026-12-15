@@ -63,3 +63,14 @@ Niente dati in chiaro nel repository: in chiaro ci sono solo il codice e i log, 
 - `PYTHONHASHSEED=0` fissa l'ordine degli insiemi di Python.
 - `unisci_fette.py` si ferma se le fette non hanno selezionato esattamente gli stessi viaggiatori: confronta l'impronta SHA-256 dell'elenco.
 - Prova del 14/12/2026, 11 dicembre, 6 viaggiatori, 2 fette: tabella, riepilogo e tracce sono identici all'esecuzione intera. Cambiano solo i tempi di calcolo.
+
+## Cammini OSM delle altre città (workflow `cammini-osm`, dal 15/12/2026)
+
+`simulazione/cammini_osm/<nome>.json` avvia il calcolo dei cammini a piedi sulle strade di OpenStreetMap fra le fermate di Helsinki e Napoli (`codice/E_giornata_reale/src/osm_walks.py --city`). Gira in cloud perché il PC locale non ha memoria sufficiente per leggere gli estratti OSM.
+
+- **Ingressi:**
+  - l'estratto datato di Geofabrik (pubblico, ODbL);
+  - l'orario della release `static-gtfs`.
+
+  Entrambi vengono controllati con le impronte SHA-256 scritte nella richiesta.
+- **Risultati:** nella release `e5-risultati`, file `<nome>_<citta>.tar.enc`, cifrato. In locale si scaricano con `cloud/scarica_risultati.sh <nome>_<citta>`.

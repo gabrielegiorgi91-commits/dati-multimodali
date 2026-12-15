@@ -54,7 +54,13 @@ Decision makers (all re-optimize at every stop on the real-time AVL view of real
 
 Requests are targeted: travellers whose timetable plan boards or alights the interrupted
 line at an interrupted stop while that stop is closed (--truth gaps; with --truth episode, at an
-interrupted stop, as in the earlier E5). Episodes before 10:45 are excluded (they
+interrupted stop, as in the earlier E5).
+
+Other cities (15/12/2026): with DISD_CITTA=helsinki|napoli (D_previsione/src/citta.py) the
+timetable, the D results and the walks are those of the city, and the walking network is
+real_day.footpaths_city (OSM walks within 400 m on foot, station and same-ID links) instead of
+the B3 network of Rome; the walks around the interrupted stops and every other rule are Rome's.
+Pass --from-h explicitly there (the default 10:45 is Rome's 2/12 collector gap). Rome: Episodes before 10:45 are excluded (they
 end at the collector gap 9:30-10:30 and may be artifacts of it).
 """
 from __future__ import annotations
@@ -1032,6 +1038,10 @@ def main(argv=None):
     ap.add_argument('--mc-lead', type=int, default=900,
                     help='Monte Carlo: departures drawn from this many seconds before the first useful passage')
     a = ap.parse_args(argv)
+    import os
+    CITY = os.environ.get('DISD_CITTA', 'roma')
+    if CITY != 'roma' and a.walk_osm == ap.get_default('walk_osm'):
+        a.walk_osm = Path(__file__).resolve().parents[1] / f'results_citta/{CITY}/osm_cammini.parquet'
     if a.walk_straight:
         a.walk_osm = None
     elif not a.walk_osm.exists():
@@ -1062,7 +1072,13 @@ def main(argv=None):
     trips = pd.read_csv(zipfile.ZipFile(zpath).open('trips.txt'), dtype=str, usecols=['trip_id', 'direction_id'])
     dirmap = dict(zip('urban:' + trips.trip_id, trips.direction_id))
     idx = ModeIndex(sched)
-    foot, anchors, kept = rd.footpaths(root, idx, 'centrale')
+    if CITY == 'roma':
+        foot, anchors, kept = rd.footpaths(root, idx, 'centrale')
+    else:
+        if not a.walk_osm:
+            raise SystemExit('other cities need the OSM walks (no --walk-straight)')
+        foot, anchors, kept = rd.footpaths_city(root, idx, zpath, a.walk_osm, CITY)
+        print('walking network of', CITY, json.dumps(kept), flush=True)
     obs, obs_audit = rd.observations(pd.read_parquet(a.d_results / 'observed_passages.parquet'), a.date, seqmap)
     real, prov = rd.realized(root, sched, seqmap, obs)
     ep = episodes(a.d_results, origin, a.from_h)
@@ -1621,7 +1637,7 @@ def main(argv=None):
     df = pd.DataFrame(rows)
     summ = summarize(df)
     al_routes = {r for r, *_ in al}
-    rep = dict(date=a.date, episodes=len(ep), from_h=a.from_h, truth=a.truth, closed_calls_in_truth=closed_calls,
+    rep = dict(city=CITY, date=a.date, episodes=len(ep), from_h=a.from_h, truth=a.truth, closed_calls_in_truth=closed_calls,
                served_calls_kept_open=len(served), footpaths=kept,
                alert_routes=len(al_routes), per_episode=a.per_episode, seed=a.seed, plan_horizon_s=a.plan_horizon,
                walk_radius_m=a.walk_radius, requests_from=str(a.requests_from) if a.requests_from else None,

@@ -1,0 +1,19 @@
+{
+  "descrizione": "Cammini a piedi su OSM fra fermate entro 400 m in linea d'aria, Helsinki e Napoli, estratti Geofabrik del 14/12/2026 e orari del 14/12/2026 (E5 nelle altre città)",
+  "raggio_m": 400,
+  "limite_m": 1500,
+  "citta": {
+    "helsinki": {
+      "pbf": "europe/finland/finland-261214.osm.pbf",
+      "pbf_sha256": "fbdc76b04a68fafb3fc3c92e9165c8f18dea7fc8eeec0422bc2ca07417f75067",
+      "orario": "hsl_static_gtfs_20261214.zip",
+      "orario_sha256": "e725e9436bfc63df5a8569547e3b11f1f9e74d56e30d052440d10a847cf14ac7"
+    },
+    "napoli": {
+      "pbf": "europe/italy/sud/sud-261214.osm.pbf",
+      "pbf_sha256": "2f535d8f21aa75e95aab6e216857b7fff1f9b8431e3970de9d80daac6efc143a",
+      "orario": "anm_busone_static_gtfs_20261214.zip",
+      "orario_sha256": "14e0c475cb0a5b87b3104d68bf43b13b7dd3cd58fcbdfec9225812a37c5b0fbe"
+    }
+  }
+}

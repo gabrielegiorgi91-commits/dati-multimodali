@@ -8,7 +8,7 @@ snapshots (vehicle timestamp, current_stop_sequence, current_status):
              snapshot beyond s (seq > s): the passage lies in (t_lo, t_hi]
 Only intervals shorter than --max-interval seconds are kept (gaps in the polling or
 in the vehicle reports are not bridged). Delay = passage - scheduled arrival
-(service-day seconds of the daily static GTFS, Europe/Rome). The point estimate of
+(service-day seconds of the daily static GTFS, local time of the city: see citta.py). The point estimate of
 an interval passage is its midpoint, always flagged.
 
 Operator prediction check: for each TripUpdate (first stop_time_update) issued at
@@ -27,7 +27,9 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
-ROME = ZoneInfo('Europe/Rome')
+import citta  # noqa: E402  city of the analysis (DISD_CITTA, default Rome)
+
+ROME = citta.TZ          # name kept for the modules that import it; Europe/Helsinki for HSL
 
 
 def posix(series) -> pd.Series:
@@ -77,9 +79,10 @@ def passages(vp: pd.DataFrame, max_interval: float = 180) -> pd.DataFrame:
             s0, s1 = seq[i - 1], seq[i]
             if s1 <= s0:
                 continue
-            # IN_TRANSIT_TO s0 means s0 not yet reached; STOPPED_AT s0 means s0 already reached.
+            # IN_TRANSIT_TO (and INCOMING_AT, used by HSL, never by Rome) s0 means s0 not yet
+            # reached; STOPPED_AT s0 means s0 already reached.
             # At the later snapshot the vehicle is heading to (or at) s1, so s1-1 has been passed.
-            lo_stop = s0 if stat[i - 1] == 'IN_TRANSIT_TO' else s0 + 1
+            lo_stop = s0 if stat[i - 1] in ('IN_TRANSIT_TO', 'INCOMING_AT') else s0 + 1
             hi_stop = s1 - 1
             if ts[i] - ts[i - 1] > max_interval:
                 continue
@@ -135,7 +138,7 @@ def choose_static(static_dir: Path, sd: str, trip_ids):
     best, cand = None, {}
     ids = pd.Index(trip_ids)
     for day in (sd, nxt):
-        z = static_dir / f'rsm_static_gtfs_{day}.zip'
+        z = static_dir / citta.static_name(day)
         if not z.exists():
             continue
         tr = pd.read_csv(zipfile.ZipFile(z).open('trips.txt'), dtype=str, usecols=['trip_id']).trip_id
@@ -154,7 +157,7 @@ def static_used(results: Path, sd: str, static_dir: Path = Path.home() / 'disd_d
         f = json.loads(r.read_text(encoding='utf-8')).get('static_used', {}).get(sd, {}).get('file')
         if f:
             return static_dir / f
-    return static_dir / f'rsm_static_gtfs_{sd}.zip'
+    return static_dir / citta.static_name(sd)
 
 
 def main(argv=None):
@@ -169,30 +172,47 @@ def main(argv=None):
     rep = {}
     allobs, allerr = [], []
     # one timetable version per service day, chosen on all the day's trip_ids (see choose_static)
+    vt = citta.C['vehicles'] + '.parquet'
+    rep['city'] = citta.NOME
+    by_keys = citta.C['match'] == 'route_dir_start'
     day_trips = {}
     for d in sorted((a.data / 'processed').glob('rt_*')):
-        if (d / 'vehicles.parquet').exists():
-            v = pd.read_parquet(d / 'vehicles.parquet', columns=['start_date', 'trip_id']).dropna()
+        if (d / vt).exists():
+            cols = ['start_date', 'route_id', 'direction_id', 'start_time'] if by_keys else ['start_date', 'trip_id']
+            v = pd.read_parquet(d / vt, columns=cols).dropna()
+            if by_keys:                # HSL night trips: calendar day -> service day (citta.py)
+                v = citta.remap_night(v, a.data / 'static')
             for sd, g in v.groupby('start_date'):
                 if not keep or sd in keep:
-                    day_trips.setdefault(sd, set()).update(g.trip_id)
+                    if by_keys:
+                        day_trips.setdefault(sd, []).append(g.drop_duplicates())
+                    else:
+                        day_trips.setdefault(sd, set()).update(g.trip_id)
     chosen = {}
     for sd, ids in sorted(day_trips.items()):
-        c = choose_static(a.data / 'static', sd, list(ids))
+        c = (citta.choose_static_by_keys(a.data / 'static', sd, pd.concat(ids).drop_duplicates()) if by_keys
+             else choose_static(a.data / 'static', sd, list(ids)))
         if c is not None:
             chosen[sd] = c[0].name
             rep.setdefault('static_used', {})[sd] = dict(file=c[0].name, trips_matched=round(c[2], 4),
                                                          candidates=c[3])
     for d in sorted((a.data / 'processed').glob('rt_*')):
-        if not (d / 'vehicles.parquet').exists():
+        if not (d / vt).exists():
             continue
-        vp = pd.read_parquet(d / 'vehicles.parquet')
+        vp = citta.remap_night(pd.read_parquet(d / vt), a.data / 'static')
         for sd, g in vp.groupby('start_date'):
             if keep and sd not in keep:
                 continue
             if sd not in chosen:
                 rep.setdefault('missing_static', []).append(sd)
                 continue
+            g, aud = citta.normalise(g, sd, a.data / 'static' / chosen[sd])
+            if aud:
+                m = rep.setdefault('matching', {}).setdefault(sd, dict(rows=0, rows_with_trip=0, rows_with_seq=0))
+                for k_ in ('rows', 'rows_with_trip', 'rows_with_seq'):
+                    m[k_] += aud[k_]
+                m['ambiguous_keys'] = aud['ambiguous_keys']
+                m.setdefault('unmatched_routes', set()).update(aud['unmatched_routes'])
             p = passages(g, a.max_interval)
             sch = load_schedule(a.data / 'static' / chosen[sd], p.trip_id.unique())
             if p.empty or not p.trip_id.isin(sch.trip_id).any():   # nothing of this day to match here
@@ -201,9 +221,20 @@ def main(argv=None):
             obs = attach_schedule(p, sch)
             obs['archive'] = d.name
             allobs.append(obs)
-            tu = pd.read_parquet(d / 'tu_next.parquet')
-            allerr.append(operator_check(tu[tu.start_date == sd], obs))
+            if citta.C['tu'] and (d / f"{citta.C['tu']}.parquet").exists():
+                tu = pd.read_parquet(d / f"{citta.C['tu']}.parquet")
+                allerr.append(operator_check(tu[tu.start_date == sd], obs))
+    for m in rep.get('matching', {}).values():
+        m['unmatched_routes'] = sorted(m['unmatched_routes'])
     obs = pd.concat(allobs, ignore_index=True)
+    if not allerr:                     # no operator predictions compared (see citta.py)
+        rep['operator_check'] = 'not done: no comparable operator predictions for this city'
+        obs.to_parquet(a.out / 'observed_passages.parquet', index=False)
+        rep.update(passages=len(obs), exact=int((obs.kind == 'exact').sum()),
+                   interval=int((obs.kind == 'interval').sum()), trips=int(obs.trip_id.nunique()))
+        (a.out / 'delays_report.json').write_text(json.dumps(rep, indent=1))
+        print(json.dumps(rep, indent=1))
+        return
     err = pd.concat(allerr, ignore_index=True)
     obs.to_parquet(a.out / 'observed_passages.parquet', index=False)
     err.to_parquet(a.out / 'operator_vs_observed.parquet', index=False)
