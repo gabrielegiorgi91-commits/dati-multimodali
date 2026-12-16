@@ -19,7 +19,12 @@ In ogni blocco orario:
 Una volta al giorno, quando servono:
   - dopo le 03:00 UTC: GTFS statici RSM, Cotral bus, Cotral ferrovie, HSL, ANM;
   - dopo le 03:00 UTC: archivio completo delle pubblicazioni WordPress di RSM;
-  - dopo le 22:45 UTC: andamento dei treni visti nel giorno.
+  - dalle 22:45 alle 23:58 di Roma: andamento dei treni visti nel giorno.
+    ViaggiaTreno non serve piu' i treni di un giorno dopo la sua mezzanotte:
+    fino al 16/12/2026 lo scarico partiva dopo le 22:45 UTC (23:45 di Roma) alla
+    fine di un blocco e quindi quasi sempre dopo la mezzanotte, con andamenti
+    quasi vuoti. Ora il blocco viene accorciato per finire alle 22:45 di Roma e
+    lo scarico ha una scadenza alle 23:58.
 """
 from __future__ import annotations
 
@@ -38,6 +43,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import contesto_collect as ctx  # noqa: E402
 import rsm_collect          # noqa: E402
 import viaggiatreno_collect as vt  # noqa: E402
+
+ROME = vt.ROME
+TRAINS_START = (22, 45)      # ora di Roma
+TRAINS_DEADLINE = (23, 58)   # ora di Roma, prima della mezzanotte
+
+
+def rome_today_at(now, hm):
+    r = now.astimezone(ROME)
+    return r.replace(hour=hm[0], minute=hm[1], second=0, microsecond=0).astimezone(timezone.utc)
 
 REPO = os.environ.get("GITHUB_REPOSITORY", "")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -133,7 +147,8 @@ def daily_wp_archive():
 
 def daily_trains():
     now = datetime.now(timezone.utc)
-    if (now.hour, now.minute) < (22, 45):
+    start, deadline = rome_today_at(now, TRAINS_START), rome_today_at(now, TRAINS_DEADLINE)
+    if not (start <= now < deadline):
         return
     tag = today_tag()
     names = release_assets(tag)
@@ -149,9 +164,17 @@ def daily_trains():
             "-pass", "env:ARCHIVE_KEY", "-in", f, "-out", f[:-4]])
     d = "out_trains"
     shutil.rmtree(d, ignore_errors=True)
-    tar, man, n, ok = vt.run_trains([f"{k}/vt_treni_*.csv"], d, timeout=30)
+    tar, man, n, ok = vt.run_trains([f"{k}/vt_treni_*.csv"], d, timeout=30, deadline=deadline)
     log(f"andamenti: {ok}/{n}")
     publish(tag, [tar, man], [man])
+
+
+def cut_for_trains(now, dur):
+    """Accorcia il blocco perche' finisca all'inizio della finestra dei treni."""
+    start = rome_today_at(now, TRAINS_START)
+    if now < start < now + timedelta(seconds=dur):
+        return max(60.0, (start - now).total_seconds())
+    return dur
 
 
 def main(argv=None):
@@ -170,7 +193,12 @@ def main(argv=None):
         outdir = f"out_{block:02d}"
         shutil.rmtree(outdir, ignore_errors=True)
         os.makedirs(outdir)
+        try:
+            daily_trains()   # anche all'inizio: un'esecuzione puo' partire dentro la finestra
+        except Exception as e:
+            log(f"daily_trains: errore {type(e).__name__}: {e}")
         dur = min(a.block_min * 60, (end - datetime.now(timezone.utc)).total_seconds() - 120)
+        dur = cut_for_trains(datetime.now(timezone.utc), dur)
         if dur < 60:
             break
         stop_at = datetime.now(timezone.utc) + timedelta(seconds=dur)

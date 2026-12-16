@@ -204,16 +204,19 @@ def rome_midnight_ms(day: datetime) -> int:
 
 
 def circulation_days(now: datetime) -> set:
-    """Giorni di circolazione accettati quando --day-ms non e' indicato: oggi e
-    ieri secondo l'ora di Roma. La raccolta serale parte dopo le 22:45 UTC, cioe'
-    a volte dopo la mezzanotte di Roma: con il solo "oggi" i treni del giorno
-    appena concluso venivano scartati tutti (andamenti vuoti il 3 e 4/12/2026)."""
-    today = rome_midnight_ms(now)
-    yesterday = rome_midnight_ms(now.astimezone(ROME).replace(hour=12) - timedelta(days=1))
-    return {today, yesterday}
+    """Giorno di circolazione accettato quando --day-ms non e' indicato: oggi
+    secondo l'ora di Roma. ViaggiaTreno serve l'andamento di un treno solo fino
+    alla mezzanotte di Roma del suo giorno: dopo risponde 204 senza contenuto
+    (verificato sui manifest dal 5 al 15/12/2026: 99% di risposte prima della
+    mezzanotte, 3% dopo). Accettare anche "ieri", come dal 5/12, non serviva:
+    la raccolta va fatta prima della mezzanotte (vedi continuo.py)."""
+    return {rome_midnight_ms(now)}
 
 
-def run_trains(keys_globs, outdir, timeout, day_ms=None, pause_s=0.25, base=None, now=None):
+def run_trains(keys_globs, outdir, timeout, day_ms=None, pause_s=0.25, base=None, now=None,
+               deadline=None):
+    """deadline: istante (UTC) oltre il quale non si fanno altre richieste; i treni
+    rimasti sono registrati nel manifest con errore "oltre la scadenza"."""
     global BASE
     if base:
         BASE = base
@@ -233,6 +236,9 @@ def run_trains(keys_globs, outdir, timeout, day_ms=None, pause_s=0.25, base=None
         for (orig, num, day) in sorted(keys):
             when = datetime.now(timezone.utc)
             url = BASE + f"andamentoTreno/{orig}/{num}/{day}"
+            if deadline is not None and when >= deadline:
+                store.add("andamento", f"{orig}_{num}", url, when, "", b"", "oltre la scadenza", 0, n_items="")
+                continue
             status, data, err, el = fetch(url, timeout)
             n = ""
             if data and not err:

@@ -105,27 +105,58 @@ class TestViaggiaTreno(unittest.TestCase):
             _, _, nreq0, _ = vt.run_trains([treni], d, timeout=5, day_ms=DAY_MS + 86400000,
                                            pause_s=0, base=self.base)
             self.assertEqual(nreq0, 0)
-            # senza --day-ms: raccolta serale partita dopo la mezzanotte di Roma
-            # (23:30 UTC = 00:30 del giorno dopo) deve ancora prendere i treni del giorno
-            dopo_mezzanotte = datetime(2026, 12, 1, 23, 30, tzinfo=timezone.utc)
-            _, man3, nreq3, ok3 = vt.run_trains([treni], d, timeout=5, pause_s=0,
-                                                base=self.base, now=dopo_mezzanotte)
+            # senza --day-ms: prima della mezzanotte di Roma (22:50 UTC = 23:50) prende i treni del giorno
+            _, man3, nreq3, ok3 = vt.run_trains([treni], d, timeout=5, pause_s=0, base=self.base,
+                                                now=datetime(2026, 12, 1, 22, 50, tzinfo=timezone.utc))
             self.assertEqual((nreq3, ok3), (2, 2))
             self.assertTrue(all(r["url"].endswith(f"/{DAY_MS}") for r in csv.DictReader(open(man3))))
-            # e prima della mezzanotte (22:50 UTC = 23:50 di Roma) come sempre
-            _, _, nreq4, ok4 = vt.run_trains([treni], d, timeout=5, pause_s=0, base=self.base,
-                                             now=datetime(2026, 12, 1, 22, 50, tzinfo=timezone.utc))
-            self.assertEqual((nreq4, ok4), (2, 2))
+            # dopo la mezzanotte di Roma ViaggiaTreno non li serve piu': non si chiedono
+            _, _, nreq4, _ = vt.run_trains([treni], d, timeout=5, pause_s=0, base=self.base,
+                                           now=datetime(2026, 12, 1, 23, 30, tzinfo=timezone.utc))
+            self.assertEqual(nreq4, 0)
+            # scadenza gia' passata: nessuna richiesta, i treni restano nel manifest come non scaricati
+            _, man5, nreq5b, ok5b = vt.run_trains([treni], d, timeout=5, day_ms=DAY_MS, pause_s=0,
+                                                  base=self.base,
+                                                  deadline=datetime(2000, 1, 1, tzinfo=timezone.utc))
+            self.assertEqual((nreq5b, ok5b), (2, 0))
+            self.assertTrue(all(r["error"] == "oltre la scadenza" for r in csv.DictReader(open(man5))))
             # due giorni dopo i treni non sono piu' richiesti
             _, _, nreq5, _ = vt.run_trains([treni], d, timeout=5, pause_s=0, base=self.base,
                                            now=datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc))
             self.assertEqual(nreq5, 0)
 
-    def test_circulation_days_today_and_yesterday(self):
-        days = vt.circulation_days(datetime(2026, 12, 1, 23, 30, tzinfo=timezone.utc))
-        self.assertEqual(days, {DAY_MS, DAY_MS + 86400000})
+    def test_circulation_days_only_today_in_rome(self):
+        # 23:30 UTC del 1/12 e' gia' il 2/12 a Roma
+        self.assertEqual(vt.circulation_days(datetime(2026, 12, 1, 23, 30, tzinfo=timezone.utc)),
+                         {DAY_MS + 86400000})
         self.assertEqual(vt.circulation_days(datetime(2026, 12, 1, 15, 0, tzinfo=timezone.utc)),
-                         {DAY_MS, DAY_MS - 86400000})
+                         {DAY_MS})
+
+
+class TestTrainsWindow(unittest.TestCase):
+    """La finestra serale dei treni deve cadere prima della mezzanotte di Roma."""
+
+    def setUp(self):
+        import continuo
+        self.c = continuo
+
+    def test_window_in_rome_time_winter_and_summer(self):
+        inv = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+        self.assertEqual(self.c.rome_today_at(inv, self.c.TRAINS_START),
+                         datetime(2026, 12, 16, 21, 45, tzinfo=timezone.utc))
+        self.assertEqual(self.c.rome_today_at(inv, self.c.TRAINS_DEADLINE),
+                         datetime(2026, 12, 16, 22, 58, tzinfo=timezone.utc))
+        est = datetime(2027, 7, 1, 12, 0, tzinfo=timezone.utc)
+        self.assertEqual(self.c.rome_today_at(est, self.c.TRAINS_START),
+                         datetime(2027, 7, 1, 20, 45, tzinfo=timezone.utc))
+
+    def test_block_is_cut_at_window_start(self):
+        now = datetime(2026, 12, 16, 21, 15, tzinfo=timezone.utc)    # 22:15 di Roma
+        self.assertEqual(self.c.cut_for_trains(now, 55 * 60), 30 * 60)
+        now = datetime(2026, 12, 16, 19, 0, tzinfo=timezone.utc)     # blocco che non tocca la finestra
+        self.assertEqual(self.c.cut_for_trains(now, 55 * 60), 55 * 60)
+        now = datetime(2026, 12, 16, 21, 50, tzinfo=timezone.utc)    # gia' dentro la finestra
+        self.assertEqual(self.c.cut_for_trains(now, 55 * 60), 55 * 60)
 
 
 @unittest.skipUnless(shutil.which("openssl"), "openssl non disponibile")
