@@ -57,7 +57,7 @@ jobs:
       - name: Dati (ramo dati-cloud, cifrati)
         run: bash simulazione/prendi_dati.sh "$RICHIESTA" "$RUNNER_TEMP/radice" "${{ matrix.giorno }}"
       - name: Simulazione della fetta
-        run: python simulazione/esegui_fetta.py "$RICHIESTA" "${{ matrix.giorno }}" "${{ matrix.seme }}" "${{ matrix.k }}" "$RUNNER_TEMP/radice" "$RUNNER_TEMP/out"
+        run: python simulazione/esegui_fetta.py "$RICHIESTA" "${{ matrix.giorno }}" "${{ matrix.seme }}" "${{ matrix.k }}" "$RUNNER_TEMP/radice" "$RUNNER_TEMP/out" "${{ matrix.modo }}"
       - name: Cifratura dell'esito
         if: always()
         run: |
@@ -68,7 +68,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: fetta-${{ matrix.giorno }}-${{ matrix.seme }}-${{ matrix.k }}
+          name: fetta-${{ matrix.giorno }}-${{ matrix.seme }}-${{ matrix.k }}-${{ matrix.modo }}
           path: ${{ runner.temp }}/up/fetta.tar.enc
           retention-days: 3
 
@@ -91,7 +91,7 @@ jobs:
       - name: Decifratura delle fette
         run: |
           for d in "$RUNNER_TEMP"/scaricati/fetta-*; do
-            n=$(basename "$d"); n=${n#fetta-}; n=${n//-/_}; mkdir -p "$RUNNER_TEMP/fette/$n"   # fetta-<giorno>-<seme>-<k> -> <giorno>_<seme>_<k>
+            n=$(basename "$d"); n=${n#fetta-}; n=${n//-/_}; mkdir -p "$RUNNER_TEMP/fette/$n"   # fetta-<giorno>-<seme>-<k>-<modo> -> <giorno>_<seme>_<k>_<modo>
             openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:ARCHIVE_KEY -in "$d/fetta.tar.enc" \
               | tar -C "$RUNNER_TEMP/fette/$n" -xf -
           done

@@ -15,6 +15,11 @@ Campi della richiesta (vedi simulazione/README.md):
                 predefinita "results_giorni/{giorno}"
   dalle_ore     ora da cui partono gli episodi (predefinita 5)
   limita_episodi  facoltativo: solo i primi N episodi (prove)
+  multimodale   facoltativo (dal 16/12/2026): true = rete con metro, Cotral e treni regionali (--multimodal)
+  modi          con multimodale: {giorno: [modi]}, interruzioni incontrate dai viaggiatori (bus, metro,
+                ferrovie_cotral, treni, bus_cotral); predefinito bus per ogni giorno
+  viaggiatori_modo  facoltativo: {modo: viaggiatori} dove diverso da "viaggiatori"
+  e4            facoltativo, con multimodale: {"giorno": ..., "richieste": N}, replay_day.py nei due limiti keep e drop
   citta         facoltativo (dal 15/12/2026): roma (predefinita), helsinki o napoli; il simulatore
                 gira con DISD_CITTA=citta e la cartella_d predefinita diventa results_citta/<citta>/{giorno}
 """
@@ -26,6 +31,7 @@ from pathlib import Path
 MAX_LAVORI = 256          # limite di GitHub per una matrice
 GIORNO = re.compile(r'^\d{8}$')
 CITTA = ('roma', 'helsinki', 'napoli')
+MODI = ('bus', 'metro', 'ferrovie_cotral', 'treni', 'bus_cotral')
 
 
 def leggi(path):
@@ -55,8 +61,17 @@ def leggi(path):
         errori.append('cartella_d: solo lettere, cifre, _, -, / e {giorno}')
     if not errori and r['fette'] > r['viaggiatori']:
         errori.append('fette non può superare viaggiatori')
-    if not errori and len(r['giorni']) * len(semi) * r['fette'] > MAX_LAVORI:
-        errori.append(f"giorni x semi x fette = {len(r['giorni']) * len(semi) * r['fette']} > {MAX_LAVORI}")
+    modi = r.setdefault('modi', {g: ['bus'] for g in r.get('giorni', [])})
+    if set(modi) != set(r.get('giorni', [])) or not all(m and set(m) <= set(MODI) for m in modi.values()):
+        errori.append(f'modi: per ogni giorno un elenco fra {", ".join(MODI)}')
+    if not r.get('multimodale') and ('e4' in r or any(m != ['bus'] for m in modi.values())):
+        errori.append('modi ed e4 richiedono "multimodale": true')
+    if r.get('multimodale') and r['citta'] != 'roma':
+        errori.append('multimodale: solo Roma')
+    if 'e4' in r and not (GIORNO.match(str(r['e4'].get('giorno'))) and isinstance(r['e4'].get('richieste'), int)):
+        errori.append('e4: giorno AAAAMMGG e richieste intero')
+    if not errori and len(matrice(r)) > MAX_LAVORI:
+        errori.append(f'lavori = {len(matrice(r))} > {MAX_LAVORI}')
     if not re.match(r'^[A-Za-z0-9_\-]+$', p.stem):
         errori.append('nome del file: solo lettere, cifre, _ e -')
     if errori:
@@ -65,6 +80,14 @@ def leggi(path):
     r['cartella_d'] = cd
     r['nome'] = p.stem
     return r
+
+
+def matrice(r):
+    m = [dict(giorno=g, seme=s, k=k, modo=x) for g in r['giorni'] for x in r['modi'][g] for s in r['semi']
+         for k in range(1, r['fette'] + 1)]
+    if 'e4' in r:
+        m += [dict(giorno=r['e4']['giorno'], seme=r['semi'][0], k=1, modo=x) for x in ('e4_keep', 'e4_drop')]
+    return m
 
 
 def cartella_d(r, giorno):
@@ -77,10 +100,10 @@ def main():
         print(cartella_d(leggi(sys.argv[1]), sys.argv[3]))
         return
     r = leggi(sys.argv[1])
-    matrice = [dict(giorno=g, seme=s, k=k) for g in r['giorni'] for s in r['semi'] for k in range(1, r['fette'] + 1)]
+    m = matrice(r)
     print(f"nome={r['nome']}")
-    print(f"matrice={json.dumps(matrice, separators=(',', ':'))}")
-    print(f"lavori={len(matrice)}")
+    print(f"matrice={json.dumps(m, separators=(',', ':'))}")
+    print(f"lavori={len(m)}")
 
 
 if __name__ == '__main__':

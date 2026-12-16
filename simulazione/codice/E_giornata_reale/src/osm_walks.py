@@ -25,6 +25,10 @@ the project database (timetable of 12/11) and only the pairs with at least one o
 measured, against the GTFS urban stops and against each other. Ids are then the full database
 ids ('urban:...', 'trenitalia:...', 'cotral_rail:...').
 
+With --extra FEED=ZIP (added 16/12/2026 for the Cotral buses, repeatable): the stops of those GTFS
+files join the --feeds ones under the prefix FEED; the same feed may be given with several
+versions of its timetable (union of the stops, the first position of an id is kept).
+
 With --city helsinki|napoli (added 15/12/2026): same walkable network and same measure on another
 city. Extract (Geofabrik, ODbL, dated 14/12/2026: finland-261214, sud-261214), box around all the city's GTFS stops, timetable of
 14/12/2026 and planar coordinates from pyproj (ETRS-TM35FIN, EPSG:3067, for Helsinki; UTM 33N,
@@ -177,6 +181,8 @@ def main(argv=None):
     ap.add_argument('--limit', type=float, default=2000, help='longest walk searched, m')
     ap.add_argument('--db', type=Path, help='project database: source of the --feeds stops')
     ap.add_argument('--feeds', help='comma-separated feed codes (e.g. trenitalia,cotral_rail)')
+    ap.add_argument('--extra', action='append', default=[], metavar='FEED=ZIP',
+                    help='GTFS file whose stops join those of --feeds, e.g. cotral_bus=file.zip (repeatable)')
     a = ap.parse_args(argv)
     global BOX, PBF_SHA, PROJ
     source = 'OpenStreetMap centro-261111.osm.pbf (11/11/2026), ODbL; GTFS stops of 2/12/2026'
@@ -188,7 +194,7 @@ def main(argv=None):
         BOX, PBF_SHA, source = c['box'], c['sha'], c['source']
         PROJ = pyproj.Transformer.from_crs(4326, c['epsg'], always_xy=True)
         a.gtfs = a.gtfs or c['gtfs']
-        assert not a.feeds, '--feeds only for Rome'
+        assert not a.feeds and not a.extra, '--feeds and --extra only for Rome'
     t0 = time.time()
     h = hashlib.sha256()
     with open(a.pbf, 'rb') as f:
@@ -222,22 +228,29 @@ def main(argv=None):
     st = pd.read_csv(zipfile.ZipFile(a.gtfs).open('stops.txt'), dtype={'stop_id': str})
     st = st[st.stop_lat.between(BOX[0], BOX[1]) & st.stop_lon.between(BOX[2], BOX[3])].reset_index(drop=True)
     pairs = None
-    if a.feeds:
-        import sqlite3
-        feeds = a.feeds.split(',')
-        con = sqlite3.connect(f'file:{a.db}?mode=ro', uri=True)
-        ex = pd.read_sql(f"select stop_id, lat as stop_lat, lon as stop_lon from transit_stop where feed_code in "
-                         f"({','.join('?' * len(feeds))})", con, params=feeds)
-        con.close()
+    if a.feeds or a.extra:
+        parts = []
+        if a.feeds:
+            import sqlite3
+            feeds = a.feeds.split(',')
+            con = sqlite3.connect(f'file:{a.db}?mode=ro', uri=True)
+            parts.append(pd.read_sql(f"select stop_id, lat as stop_lat, lon as stop_lon from transit_stop where "
+                                     f"feed_code in ({','.join('?' * len(feeds))})", con, params=feeds))
+            con.close()
+        for e in a.extra:
+            feed, path = e.split('=', 1)
+            g = pd.read_csv(zipfile.ZipFile(path).open('stops.txt'), dtype={'stop_id': str})
+            parts.append(g.assign(stop_id=feed + ':' + g.stop_id)[['stop_id', 'stop_lat', 'stop_lon']])
+        ex = pd.concat(parts, ignore_index=True).drop_duplicates('stop_id')
         ex = ex[ex.stop_lat.between(BOX[0], BOX[1]) & ex.stop_lon.between(BOX[2], BOX[3])]
         st = pd.concat([st.assign(stop_id='urban:' + st.stop_id)[['stop_id', 'stop_lat', 'stop_lon']], ex],
                        ignore_index=True)
         first = len(st) - len(ex)
-        print(f'stops of {a.feeds} in the box: {len(ex)}', flush=True)
+        print(f'stops of {a.feeds} {[e.split("=")[0] for e in a.extra]} in the box: {len(ex)}', flush=True)
     S = xy(st.stop_lat.to_numpy(), st.stop_lon.to_numpy())
     snap_d, snap_j = cKDTree(P[main_nodes]).query(S)
     snap = main_nodes[snap_j]
-    if a.feeds:
+    if a.feeds or a.extra:
         tree = cKDTree(S)
         pairs = np.array(sorted({(min(i, j), max(i, j)) for i in range(first, len(st))
                                  for j in tree.query_ball_point(S[i], a.radius) if j != i}))
@@ -278,7 +291,9 @@ def main(argv=None):
     summary = dict(
         city=a.city, source=source +
                (f'; stations {a.feeds} from the project database (12/11/2026), only pairs with a station'
-                if a.feeds else ''),
+                if a.feeds else '') +
+               (f'; stops of {", ".join(e.split("=")[0] + " " + Path(e.split("=", 1)[1]).name for e in a.extra)}'
+                if a.extra else ''),
         walkable_ways=W.kept, nodes=int(n), largest_component_nodes=int(len(main_nodes)),
         stops=int(len(st)), attachment_m=q(pd.Series(snap_d)), limit_m=a.limit,
         pairs_straight_within_m=a.radius, all_pairs=describe(df),

@@ -48,6 +48,10 @@ Niente dati in chiaro nel repository: in chiaro ci sono solo il codice e i log, 
 - **`cartella_d`** è facoltativo. Indica la cartella sotto `D_previsione/` e il valore predefinito è `results_giorni/{giorno}`. Per il cap. 10 si usa `results_corretto_20261202`.
 - **`limita_episodi`** è facoltativo e serve solo per le prove.
 - **`citta`** è facoltativo (dal 15/12/2026): `roma` (predefinita), `helsinki` o `napoli`. Il simulatore gira con `DISD_CITTA` e la `cartella_d` predefinita diventa `results_citta/<citta>/{giorno}`.
+- **`multimodale`** (dal 16/12/2026): `true` usa la rete con metro, Cotral e treni regionali, le interruzioni vere e gli avvisi pubblicati di ogni modo. Solo Roma. Con questo campo si possono usare:
+  - `modi`: `{giorno: [modi]}`, il tipo di interruzione incontrata dai viaggiatori (`bus`, `metro`, `ferrovie_cotral`, `treni`, `bus_cotral`). Predefinito `bus`. I risultati dei modi diversi da `bus` sono in `<modo>/`;
+  - `viaggiatori_modo`: `{modo: numero}`, dove diverso da `viaggiatori`;
+  - `e4`: `{"giorno": ..., "richieste": ...}`, esegue `replay_day.py` nei due limiti (`e4_keep/`, `e4_drop/`).
 - **Vincoli:**
   - `durate_da` non può contenere giorni simulati;
   - `fette` non può superare `viaggiatori`;

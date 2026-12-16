@@ -38,4 +38,17 @@ openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:ARCHIVE_KEY -in "$RUN
 ATTESA=$(awk -v f="$F" '{n = $2; sub(/^\*/, "", n)} n == f {print $1}' "$RADICE/statici_sha256.txt")
 [ -n "$ATTESA" ] || { echo "impronta di $F assente in statici_sha256.txt"; exit 1; }
 echo "$ATTESA  $HOME/disd_data/static/$F" | sha256sum -c --quiet
+# rete multimodale: orari Cotral (release static-gtfs) e Trenitalia (nel pacchetto) del GIORNO, stesse impronte
+if python3 -c 'import json,sys; sys.exit(not json.load(open(sys.argv[1], encoding="utf-8")).get("multimodale"))' "$RICHIESTA"; then
+  for F in $(awk -v g="$GIORNO" '$1 == g {print $2}' "$RADICE/statici_modi.txt"); do
+    if [ -f "$RADICE/statici/$F" ]; then cp "$RADICE/statici/$F" ~/disd_data/static/"$F"; else
+      curl -sSfL -o "$RUNNER_TEMP/$F.enc" "https://github.com/${GITHUB_REPOSITORY}/releases/download/static-gtfs/$F.enc"
+      openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:ARCHIVE_KEY -in "$RUNNER_TEMP/$F.enc" -out ~/disd_data/static/"$F"
+    fi
+    ATTESA=$(awk -v f="$F" '$2 == f {print $1}' "$RADICE/statici_sha256.txt")
+    [ -n "$ATTESA" ] || { echo "impronta di $F assente"; exit 1; }
+    echo "$ATTESA  $HOME/disd_data/static/$F" | sha256sum -c --quiet
+  done
+  echo "orari degli altri modi verificati"
+fi
 echo "dati pronti: pacchetto verificato, orario $F verificato"

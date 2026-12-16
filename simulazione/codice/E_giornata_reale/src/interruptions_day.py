@@ -10,6 +10,12 @@ whole episode window [earliest gap start, latest gap end] (`--truth episode`): o
 (missed runs travelling along the line) that closed stops for about twice their real gap and
 closed ~1,500 observed passages.
 
+Episodes (16/12/2026): the strong episodes contradicted by the positions of their missing runs
+(D_previsione/src/episodi_gps.py) are left out of the truth, of the decision makers' knowledge and of
+the estimated durations (`--episodi non_smentiti`, default for Rome). `confermati` keeps only those where
+a missing run is seen going elsewhere; `tutti` is the E5 of the thesis up to 15/12/2026. Episode numbers do
+not change with the choice. Other cities: not judged, `tutti`.
+
 Execution of a plan (fixed 14/12/2026). A plan names a line, not a vehicle: the traveller takes
 the first vehicle of the line, except one whose call at the boarding or alighting stop the view
 that made the plan closed (the same (trip, stop) calls, not the same time windows, since the
@@ -107,7 +113,7 @@ def close(net, rules, dirmap, drop_routes=frozenset(), keep=frozenset()):
         by_route[r[0]].append(r)
     n = Network()
     n.stops = net.stops
-    closed_calls = set()
+    closed_calls = set(getattr(net, 'closed_calls', ()))      # those already closed by real_day.interrupt
     for t in net.trips:
         if t.route_id in drop_routes:
             continue
@@ -175,6 +181,9 @@ class Executor:
             return r
         return dict(kind='ride', dep=r['dep'], arr=tr.stops[m].arr, stop=dest, trip=r['trip'], off_at_destination=a)
 
+    def broken_before(self, trip, a):
+        return False
+
     def known_closed(self, trip, call, known):
         # the call as the view recorded it: (trip, original stop, pass number at that stop)
         o = lambda x: self.original.get(x.stop, x.stop)
@@ -192,6 +201,8 @@ class Executor:
             tr = self.net.trips[ti]
             j = next((j for j in range(pos + 1, len(tr.stops)) if tr.stops[j].stop == a), None)
             if j is None:
+                if self.broken_before(tr, a):             # its run ends before the closed section (multimodal)
+                    return dict(kind='no_reach', at=dep, stop=b, skipped=a)
                 continue                                  # this vehicle does not go to a
             if known and (self.known_closed(tr, pos, known) or self.known_closed(tr, j, known)):
                 continue                                  # known not to serve b or a: wait for the next
@@ -222,14 +233,30 @@ class Executor:
         return None
 
 
-def episodes(res, origin, from_h):
+EPISODI = {'tutti': None, 'non_smentiti': ('confermato', 'non verificabile'), 'confermati': ('confermato',)}
+
+
+def episodes(res, origin, from_h, which='tutti'):
+    """Strong episodes of the day from hour `from_h`. `which` (EPISODI): those kept by the GPS verdict of
+    D_previsione/src/episodi_gps.py. The index is the number among all the strong ones, so that an
+    episode has the same number whatever `which` is."""
     e = pd.read_parquet(res / 'interruption_episodes.parquet')
     e = e[e.evidence == 'forte'].copy()
     e['s'], e['e'] = e.start - origin, e.end - origin
     e = e[(e.s >= from_h * 3600) & (e.s < 30 * 3600)].reset_index(drop=True)   # this service day only
     e['stopset'] = e.stops.map(lambda s: frozenset('urban:' + x for x in json.loads(s)))
     e['route'] = 'urban:' + e.route_id
-    return e
+    if EPISODI[which] is None:
+        return e
+    f = res / 'episodi_gps.parquet'
+    if not f.exists():
+        raise SystemExit(f'{f} missing: run D_previsione/src/episodi_gps.py, or pass --episodi tutti')
+    key = ['route_id', 'direction_id', 'start', 'end']
+    v = pd.read_parquet(f).set_index(key).giudizio
+    e['giudizio'] = [v.get(k) for k in e[key].itertuples(index=False, name=None)]
+    if e.giudizio.isna().any():
+        raise SystemExit(f'{f} does not judge every strong episode: run episodi_gps.py again')
+    return e[e.giudizio.isin(EPISODI[which])].copy()
 
 
 def gap_windows(res, origin, ep):
@@ -291,7 +318,7 @@ def leave_one_out_rules(durs):
     return out
 
 
-def pooled_rule(dirs, exclude_day):
+def pooled_rule(dirs, exclude_day, which='tutti'):
     """DurationRule estimated on the stop gaps of the strong episodes of OTHER service days
     (estimation days; each folder is a D_previsione output named YYYYMMDD). The simulated day is
     never among them, so no decision uses durations of the day being tested."""
@@ -304,7 +331,7 @@ def pooled_rule(dirs, exclude_day):
         if sd == exclude_day:
             raise SystemExit(f'--durations-from: {sd} is the simulated day itself')
         o = service_day_epoch(sd)
-        e = episodes(Path(res), o, 0)
+        e = episodes(Path(res), o, 0, which)
         v = [x for xs in stop_gap_durations(Path(res), o, e).values() for x in xs]
         used.append(dict(day=sd, episodes=len(e), stop_gaps=len(v), censored=sum(c for _, c in v)))
         d += v
@@ -372,15 +399,26 @@ def served_calls(res, date, seqmap):
     return frozenset(out)
 
 
-def alerts(res, origin):
-    """Visible, active, route-level alerts: list of (route, visible_from, visible_to, periods)."""
+def alerts(res, origin, precise=()):
+    """Visible, active, route-level alerts: list of (route, visible_from, visible_to, periods).
+    precise (real_day.notices): [(route, second)] when a notice that says what is closed on that line became
+    public. From then on it replaces the generic alert whose active period contains it (a station closed
+    does not mean that the whole metro line is to be avoided)."""
     a = pd.read_parquet(res / 'alert_episodes.parquet')
     out = []
     for x in a.itertuples():
         routes = [d['route_id'] for d in json.loads(x.informed) if 'route_id' in d]
         per = [(p[0] - origin, p[1] - origin) for p in json.loads(x.active_periods or '[]')] or [(-BIG, BIG)]
         v0, v1 = x.first_seen.timestamp() - origin, x.last_seen.timestamp() - origin
-        out += [('urban:' + r, v0, v1, per) for r in routes]
+        for r in routes:
+            said = [s for q, s in precise if q == 'urban:' + r]
+            if not any(p0 - 300 <= s <= p1 for s in said for p0, p1 in per):
+                out.append(('urban:' + r, v0, v1, per))
+                continue
+            for p0, p1 in per:                     # each period ends with the first precise notice in it
+                t = min((s for s in said if p0 - 300 <= s <= p1), default=BIG)
+                if v0 < t:
+                    out.append(('urban:' + r, v0, min(v1, t - 1), [(p0, p1)]))
     return out
 
 
@@ -1040,6 +1078,15 @@ def main(argv=None):
     ap.add_argument('--durations-from', type=Path, nargs='+',
                     help='estimation days: D_previsione result folders named YYYYMMDD; the duration rules '
                          '(mediana, soglia) use the stop gaps of those days instead of leave-one-out on this day')
+    ap.add_argument('--episodi', choices=tuple(EPISODI),
+                    help='strong episodes to use, by the GPS verdict of episodi_gps.py, also for --durations-from '
+                         '(default: non_smentiti for Rome, tutti for the other cities)')
+    ap.add_argument('--multimodal', action='store_true',
+                    help='Rome: the day on buses, trams, metro, Cotral and regional trains, with the real interruptions '
+                         'and the published notices of every mode (modi_day.py)')
+    ap.add_argument('--modo', choices=('bus', 'metro', 'ferrovie_cotral', 'treni', 'bus_cotral'), default='bus',
+                    help='with --multimodal --mc: the interruptions hit by the travellers (bus: the strong episodes of '
+                         'E5). The files of the other modes have the mode in their name')
     ap.add_argument('--shard', type=parse_shard, metavar='K/N',
                     help='simulate only slice K of N (1..N) of the selected travellers, in the same order as the '
                          'whole run; selection is repeated identically in every slice. Files get the suffix '
@@ -1049,6 +1096,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     import os
     CITY = os.environ.get('DISD_CITTA', 'roma')
+    a.episodi = a.episodi or ('non_smentiti' if CITY == 'roma' else 'tutti')
     if CITY != 'roma' and a.walk_osm == ap.get_default('walk_osm'):
         a.walk_osm = Path(__file__).resolve().parents[1] / f'results_citta/{CITY}/osm_cammini.parquet'
     if a.walk_straight:
@@ -1077,11 +1125,21 @@ def main(argv=None):
     origin = service_day_epoch(a.date)
     t_start = time.time()
     zpath = static_used(a.d_results, a.date)   # the version the real-time feed used that day
-    sched, seqmap = rd.scheduled(root, zpath, a.date)
+    MM = a.multimodal
+    if (MM and CITY != 'roma') or (a.modo != 'bus' and not (MM and a.mc)):
+        raise SystemExit('--multimodal is for Rome; --modo needs --multimodal --mc')
+    if MM:
+        import modi_day as md
+        sched, seqmap = md.network(root, zpath, a.date)
+        modes = md.load(root, a.date, sched, seqmap)
+    else:
+        sched, seqmap = rd.scheduled(root, zpath, a.date)
     trips = pd.read_csv(zipfile.ZipFile(zpath).open('trips.txt'), dtype=str, usecols=['trip_id', 'direction_id'])
     dirmap = dict(zip('urban:' + trips.trip_id, trips.direction_id))
     idx = ModeIndex(sched)
-    if CITY == 'roma':
+    if MM:
+        foot, anchors, kept = rd.footpaths_multimodal(root, idx, 'centrale')
+    elif CITY == 'roma':
         foot, anchors, kept = rd.footpaths(root, idx, 'centrale')
     else:
         if not a.walk_osm:
@@ -1089,8 +1147,14 @@ def main(argv=None):
         foot, anchors, kept = rd.footpaths_city(root, idx, zpath, a.walk_osm, CITY)
         print('walking network of', CITY, json.dumps(kept), flush=True)
     obs, obs_audit = rd.observations(pd.read_parquet(a.d_results / 'observed_passages.parquet'), a.date, seqmap)
-    real, prov = rd.realized(root, sched, seqmap, obs)
-    ep = episodes(a.d_results, origin, a.from_h)
+    rail = None
+    if MM:
+        more, rail, obs_audit['modes'] = rd.service_modes(root, a.date, seqmap)
+        obs = {**obs, **more}
+    real, prov = rd.realized(root, sched, seqmap, obs, rail=rail)
+    if MM:
+        real = rd.interrupt(real, modes.truth, seqmap)
+    ep = episodes(a.d_results, origin, a.from_h, a.episodi)
     if a.limit_episodes:
         ep = ep.head(a.limit_episodes)
     # Modelled local walks around the interrupted stops (<= 400 m, same formula as q1:
@@ -1103,7 +1167,7 @@ def main(argv=None):
     lon = np.radians([sched.stops[s]['lon'] for s in ids])
     local = 0
     for s in sorted(set().union(*ep.stopset)):
-        if s not in idx.stops:
+        if MM or s not in idx.stops:                # multimodal: every walk up to 400 m is already there, on OSM
             continue
         la, lo = math.radians(sched.stops[s]['lat']), math.radians(sched.stops[s]['lon'])
         dist = 2 * 6371000 * np.arcsin(np.sqrt(np.sin((lat - la) / 2) ** 2 +
@@ -1127,7 +1191,7 @@ def main(argv=None):
         served = frozenset()
     truth = close(real, truth_rules, dirmap, keep=served)
     if a.durations_from:
-        pooled, info = pooled_rule(a.durations_from, a.date)
+        pooled, info = pooled_rule(a.durations_from, a.date, a.episodi)
         loo = {ei: pooled for ei in ep.index}
         a.out.mkdir(parents=True, exist_ok=True)
         (a.out / 'durate_stimate.json').write_text(json.dumps(info, indent=1), encoding='utf-8')
@@ -1135,8 +1199,8 @@ def main(argv=None):
     else:
         loo = leave_one_out_rules(stop_gap_durations(a.d_results, origin, ep))
     closed_calls = sum(c.pickup == CLOSED for t in truth.trips for c in t.stops)
-    al = alerts(a.d_results, origin)
-    feed = rd.RealtimeFeed(sched, seqmap, obs)
+    al = alerts(a.d_results, origin, modes.precise if MM else ())
+    feed = rd.RealtimeFeed(sched, seqmap, obs, rail)
     timetable = rd.RealtimeFeed(sched, seqmap, {})
 
     def proj(n, f=None):
@@ -1163,7 +1227,7 @@ def main(argv=None):
 
     T = proj(truth)
     rT = router(T)
-    ex = Executor(T, dirmap, idx.original)
+    ex = md.make_executor(Executor)(T, dirmap, idx.original, modes.closures) if MM else Executor(T, dirmap, idx.original)
     S_proj = proj(sched)
     S_full = router(S_proj)
     by_speed = {V0: (S_full, rT)}
@@ -1252,6 +1316,8 @@ def main(argv=None):
                 rules += [(x.route, x.direction_id, frozenset([s]), t0, t1)
                           for x in ep.itertuples() if x.s <= k for s, t0, t1 in x.windows]
         base = (timetable if policy == 'solo_orario' else feed).view(k, after=a.plan_horizon + 1800)
+        if MM and policy not in ('solo_orario', 'gps'):      # closures of metro and railways, as published by k
+            base = rd.interrupt(base, modes.ideal if policy == 'gps_fermate_fine' else modes.notices, seqmap, known_at=k)
         closed = close(base, rules, dirmap, drop)
         r = router(proj(closed, foot_at(v)))
         r.n_dropped = len(drop)
@@ -1264,6 +1330,12 @@ def main(argv=None):
     def run(policy, o, d, t0, v=V0):
         where, now, phase, lag, boards, revealed = o, t0, FRESH, False, 0, []
         events, replans, fallbacks, decisions, trail = [], 0, 0, [], []
+        seen = set()                                     # multimodal: closures of stations seen in person
+
+        def told():
+            if not MM or policy in ('solo_orario', 'gps'):
+                return seen
+            return seen | {e.id for e in modes.closures if (e.t0 if policy == 'gps_fermate_fine' else e.known) <= now // 60 * 60}
 
         known_now = frozenset()                          # calls known closed by the view behind the plan
 
@@ -1386,16 +1458,32 @@ def main(argv=None):
             else:
                 # a vehicle just seen not stopping here is not the one to wait for again (+1 s)
                 res = ex.ride(l['route_id'], where, l['to'], now + (buf if lag else 0) + (skip_here == (l['route_id'], where, now)),
-                              t0 + 3 * 3600, dest=d, known=known_now)
+                              t0 + 3 * 3600, dest=d, known=known_now, **(dict(told=told()) if MM else {}))
                 if res is None:
                     return dict(status='line_not_available', events=events, decisions=decisions, trail=trail, thresholds=thr)
-                seen_at_stop = res['kind'] in ('skip_board', 'no_reach')
+                seen_at_stop = res['kind'] in ('skip_board', 'no_reach', 'sospesa')
+                single = MM and md.one_run(l['route_id'])     # says nothing about the next runs
                 t_dep = res['at'] if seen_at_stop else res['dep']
                 if t_dep > now:
                     trail.append(('wait', l['route_id'], where, where, now, t_dep))
                 if res['kind'] == 'ride':
                     trail.append(('ride', l['route_id'], where, res['stop'], res['dep'], res['arr']))
-                if seen_at_stop:
+                if seen_at_stop and MM:
+                    phase = FRESH                             # the traveller turns back and may walk elsewhere
+                if res['kind'] == 'sospesa':
+                    e = res['event']
+                    now = res['at']
+                    seen.add(e.id)
+                    if not single:
+                        revealed += [(r_, s_, now) for r_ in sorted(e.routes) for s_ in sorted(e.stops)]
+                    events.append(('chiusa', l['route_id'], where, now))
+                    lag, forced = False, True
+                elif seen_at_stop and single:
+                    now = res['at'] + 1
+                    events.append(('non_ferma' if res['kind'] == 'skip_board' else 'non_arriva', l['route_id'],
+                                   where if res['kind'] == 'skip_board' else res['skipped'], now))
+                    lag, forced = False, True
+                elif seen_at_stop:
                     now = res['at']
                     s = where if res['kind'] == 'skip_board' else res['skipped']
                     revealed.append((l['route_id'], idx.original.get(s, s), now))
@@ -1407,7 +1495,8 @@ def main(argv=None):
                     now, where = res['arr'], res['stop']
                     phase, lag = view(policy, now, revealed, v).after_ride(l['mode']), True
                     if 'skipped' in res:
-                        revealed.append((l['route_id'], idx.original.get(res['skipped'], res['skipped']), res['skipped_at']))
+                        if not single:
+                            revealed.append((l['route_id'], idx.original.get(res['skipped'], res['skipped']), res['skipped_at']))
                         events.append(('saltata_discesa', l['route_id'], res['skipped'], res['skipped_at']))
                         # carried past: the traveller is still on board and may stay on the same
                         # vehicle, so no transfer buffer at this stop (with it the vehicle is lost
@@ -1419,7 +1508,7 @@ def main(argv=None):
                 q = decide()
                 if q is not None:
                     legs, replans = list(q['legs']), replans + 1
-                elif forced and l['type'] == 'ride' and res['kind'] in ('skip_board', 'no_reach'):
+                elif forced and l['type'] == 'ride' and res['kind'] in ('skip_board', 'no_reach', 'sospesa'):
                     legs.insert(0, l)                    # nothing better: keep waiting for the line
                 elif forced:
                     return dict(status='stranded', events=events, decisions=decisions, trail=trail, thresholds=thr)
@@ -1465,6 +1554,8 @@ def main(argv=None):
     def uses_closure(sp, x):
         """Selection filter: the timetable plan uses the line at an interrupted stop (episode) or
         boards/alights it at a stop inside that stop's closure (gaps)."""
+        if a.modo != 'bus':
+            return md.uses(sp, x)
         if a.truth == 'gaps':
             return hit_gap(sp, x)
         return any(l['type'] == 'ride' and l['route_id'] == x.route and (l['from'] in x.stopset or l['to'] in x.stopset)
@@ -1515,7 +1606,17 @@ def main(argv=None):
         # would use. A draw picks an episode (equal weight), a pair (equal weight) and a departure
         # minute uniform in [first - mc_lead, last] of that pair's departures: every traveller is new.
         pool = {}
-        for ei, x in ep.iterrows():
+        pop = ep
+        if a.modo != 'bus':                              # events of another mode: both ends on an affected run
+            pop = md.events(modes, a.modo, sched, seqmap, a.from_h * 3600)
+            by_id = {t.trip_id: t for t in S_proj.trips}
+            for ei, x in pop.iterrows():
+                pairs = md.pairs(x, by_id, T.stops)
+                if pairs:
+                    pool[ei] = [(o, d, min(v), max(v)) for (o, d), v in sorted(pairs.items())]
+            if not pool:
+                raise SystemExit(f'{a.date}: no interruption of {a.modo}')
+        for ei, x in (ep if a.modo == 'bus' else ep.head(0)).iterrows():
             pairs = defaultdict(list)
             for t in route_trips.get(x.route, ()):
                 if dirmap.get(t.trip_id) != x.direction_id:
@@ -1543,6 +1644,8 @@ def main(argv=None):
             ei = mrng.choice(keys)
             o, d, lo, hi = mrng.choice(pool[ei])
             t0 = int(mrng.uniform(lo - a.mc_lead, hi))
+            if a.modo != 'bus' and (ei, o, d, t0) in speeds:     # few pairs: the same traveller drawn twice
+                continue
             v = V0
             if a.mc_speed_sd > 0:
                 v = srng.gauss(a.mc_speed_mean, a.mc_speed_sd)
@@ -1550,7 +1653,7 @@ def main(argv=None):
                     v = srng.gauss(a.mc_speed_mean, a.mc_speed_sd)
                 v = round(v, 1)
             Sv, rTv = routers_at(v)
-            x = ep.loc[ei]
+            x = pop.loc[ei]
             Sv.K = K
             sp = Sv.route_many(o, t0, [d])[d]
             if sp['status'] != 'found':
@@ -1566,7 +1669,7 @@ def main(argv=None):
                 continue
             reqs.append((ei, o, d, t0, orc))
             speeds[(ei, o, d, t0)] = v
-            hits[(ei, o, d, t0)] = hit_gap(sp, x)
+            hits[(ei, o, d, t0)] = a.modo != 'bus' or hit_gap(sp, x)
         selection['mc_draws'] = draws
         selection['mc_selection_sec'] = round(time.time() - t_start)
     selection['kept'] = len(reqs)
@@ -1575,7 +1678,7 @@ def main(argv=None):
         (a.out / 'selezione_richieste.json').write_text(json.dumps(dict(selection), indent=1), encoding='utf-8')
         return
     rows = []
-    sfx = shard_suffix(a.shard)
+    sfx = ('' if a.modo == 'bus' else '_' + a.modo) + shard_suffix(a.shard)
     stem = (f'mc_requests_seed{a.mc_seed}' if a.mc else 'interruption_requests') + sfx
     trf = a.out / f'traces{sfx}.jsonl'
     # checkpoint: one JSON line per completed traveller, so a run stopped (PC off, sleep) can be resumed
@@ -1610,7 +1713,7 @@ def main(argv=None):
             rows.append(done[(int(ei), o, d, t0)])
             continue
         v = speeds.get((ei, o, d, t0), V0)
-        x = ep.loc[ei]
+        x = (pop if a.mc else ep).loc[ei]
         row = dict(episode=int(ei), route=x.route, n_closed_stops=len(x.stopset), alert_on_line=isinstance(x.alert_effects, str),
                    origin=o, destination=d, origin_name=T.stops[o]['name'], destination_name=T.stops[d]['name'],
                    depart=t0, oracolo=orc['arrival_sec'], hit_real_gap=hits.get((ei, o, d, t0)))
@@ -1632,6 +1735,11 @@ def main(argv=None):
                 row[pol + '_decisions'] = len(th)
                 row[pol + '_waits'] = sum(t['j'] > 0 for t in th)
         row['oracle_violation'] = '+'.join(p for p in POLICIES if row[p] is not None and row[p] < row['oracolo'])
+        if MM:
+            row['modo'] = a.modo
+            row['evento'] = x.get('evento')
+            row['modi_oracolo'] = '+'.join(sorted({l['route_id'].split(':')[0] if not l['route_id'].startswith('urban:')
+                                                   else l['mode'] for l in orc['legs'] if l['type'] == 'ride'}))
         if a.mc:
             row['mc_seed'], row['sim_sec'], row['walk_speed'] = a.mc_seed, round(time.time() - t_row, 2), v
         rows.append(row)
@@ -1646,11 +1754,13 @@ def main(argv=None):
     df = pd.DataFrame(rows)
     summ = summarize(df)
     al_routes = {r for r, *_ in al}
-    rep = dict(city=CITY, date=a.date, episodes=len(ep), from_h=a.from_h, truth=a.truth, closed_calls_in_truth=closed_calls,
+    rep = dict(city=CITY, date=a.date, episodes=len(ep), episodi=a.episodi, from_h=a.from_h, truth=a.truth, closed_calls_in_truth=closed_calls,
                served_calls_kept_open=len(served), footpaths=kept,
                alert_routes=len(al_routes), per_episode=a.per_episode, seed=a.seed, plan_horizon_s=a.plan_horizon,
                walk_radius_m=a.walk_radius, requests_from=str(a.requests_from) if a.requests_from else None,
                observation_audit=obs_audit, summary=summ,
+               **(dict(multimodal=True, modo=a.modo, network=sched.stats, interruptions=truth.stats.get('interruptions'),
+                       closures=[e.id for e in modes.closures]) if MM else {}),
                oracle_violations=int((df.oracle_violation != '').sum()), runtime_sec=round(time.time() - t_start))
     if a.mc:
         rep.update(mc=a.mc, mc_seed=a.mc_seed, mc_lead_s=a.mc_lead, selection=dict(selection),

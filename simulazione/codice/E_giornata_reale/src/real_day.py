@@ -2,8 +2,11 @@
 """E - a real day of Rome: scheduled network vs network as it actually ran.
 
 scheduled(date)  RSM static GTFS of that day (bus, tram, metro; Atac/Roma TPL and
-                 the other RSM operators). Trenitalia and Cotral are not collected for
-                 the day, so the experiment is on the urban network.
+                 the other RSM operators): the urban network, on which the results of E4
+                 and E5 up to 16/12/2026 were computed.
+scheduled_multimodal(date)  (16/12/2026) the urban network plus Cotral buses, Cotral
+                 railways (Metromare, Roma-Viterbo) and Trenitalia, each with the
+                 timetable valid on that day (feed_files); footpaths_multimodal links them.
 realized(date)   the same trips with the times at which vehicles actually passed,
                  from the vehicle positions (D_previsione passages):
                    observed stop          observed passage time (interval midpoint)
@@ -64,13 +67,18 @@ def hms(s):
     return h * 3600 + m * 60 + x
 
 
-def scheduled(root: Path, static_zip: Path, date: str):
-    """Network object (V09 format) of the RSM static GTFS for one service date."""
+def scheduled(root: Path, static_zip: Path, date: str, feed: str = 'urban', into=None, box=None):
+    """Network object (V09 format) of a static GTFS for one service date (default: RSM).
+
+    feed   prefix of the ids ('urban', 'cotral_bus', 'cotral_rail', 'trenitalia'), as in the database
+    into   (network, seqmap) to extend instead of starting a new one
+    box    (lat0, lat1, lon0, lon1): only trips with at least two calls inside it, kept whole, and
+           only the stops they serve"""
     _paths(root)
     from network import Network, Trip, StopCall
     import citta                                   # D_previsione/src, on the path after _paths
     z = zipfile.ZipFile(static_zip)
-    services = citta.active_services(z, date)     # Rome: calendar_dates.txt only, as before
+    services = citta.active_services(z, date) - NOT_RUNNING.get((feed, date), set())   # urban: as before
     routes = pd.read_csv(z.open('routes.txt'), dtype=str)
     rmode = dict(zip(routes.route_id, routes.route_type.map(mode_of)))
     trips = pd.read_csv(z.open('trips.txt'), dtype=str)
@@ -90,19 +98,24 @@ def scheduled(root: Path, static_zip: Path, date: str):
     st['seq'] = st.stop_sequence.astype(int)
     st = st.sort_values(['trip_id', 'seq'])
     stops = pd.read_csv(z.open('stops.txt'), dtype=str)
-    n = Network()
-    n.stops = {'urban:' + r.stop_id: dict(name=r.stop_name, lat=float(r.stop_lat), lon=float(r.stop_lon), feed='urban')
-               for r in stops.itertuples()}
+    if box:
+        la, lo = stops.stop_lat.astype(float), stops.stop_lon.astype(float)
+        inside = set(stops.stop_id[la.between(box[0], box[1]) & lo.between(box[2], box[3])])
+        hits = st[st.stop_id.isin(inside)].groupby('trip_id').size()
+        st = st[st.trip_id.isin(set(hits.index[hits >= 2]))]
+        stops = stops[stops.stop_id.isin(set(st.stop_id))]
+    n, seqmap = into if into else (Network(), {})
+    n.stops.update({feed + ':' + r.stop_id: dict(name=r.stop_name, lat=float(r.stop_lat), lon=float(r.stop_lon), feed=feed)
+                    for r in stops.itertuples()})
     tmeta = trips.set_index('trip_id')
-    seqmap = {}
     for tid, g in st.groupby('trip_id', sort=False):
         if len(g) < 2:
             continue
-        calls = [StopCall('urban:' + s, hms(a), hms(d), int(p or 0) if p == p else 0, int(q or 0) if q == q else 0)
+        calls = [StopCall(feed + ':' + s, hms(a), hms(d), int(p or 0) if p == p else 0, int(q or 0) if q == q else 0)
                  for s, a, d, p, q in zip(g.stop_id, g.arrival_time, g.departure_time,
                                            g.pickup_type.fillna('0'), g.drop_off_type.fillna('0'))]
         rid = tmeta.route_id[tid]
-        t = Trip('urban:' + tid, 'urban:' + rid, rmode.get(rid, 'bus'), calls)
+        t = Trip(feed + ':' + tid, feed + ':' + rid, rmode.get(rid, 'bus'), calls)
         i = len(n.trips)
         n.trips.append(t)
         seqmap[t.trip_id] = list(g.seq)
@@ -113,7 +126,56 @@ def scheduled(root: Path, static_zip: Path, date: str):
     return n, seqmap
 
 
-def observations(passages: pd.DataFrame, date: str, seqmap, max_halfwidth=180, delay_range=(-1800, 5400)):
+BOX = (41.64, 42.10, 12.22, 12.80)      # Rome area, lat0, lat1, lon0, lon1 (the same as osm_walks.BOX)
+STATIC = Path.home() / 'disd_data' / 'static'
+# Timetable version of the day where it is not the copy downloaded that day.
+# Cotral buses: on these days Cotral replaced the timetable during the day (2/12 before the first
+# position collected, the others around midday) and renumbered the trips. The version downloaded the
+# day after contains every trip of the previous one (and on 7/12 711 more, 181 of them seen running):
+# it is the one used; D_previsione/src/passaggi_modi.py brings to it the positions with the old ids.
+COTRAL_VERSION = {'20261202': '20261203', '20261204': '20261205', '20261207': '20261208',
+                  '20261209': '20261210', '20261211': '20261212', '20261214': '20261215'}
+# Cotral railways: collected from 3/12; its calendar covers 2/12 too (321 trips, as on 12/11).
+FERRO_VERSION = {'20261202': '20261203'}
+# Services to leave out although the calendar of the file says they run. 8/12/2026 (Tuesday, public
+# holiday): the Cotral railways file has the holiday services and, with no exception, the weekday ones
+# too (112 runs twice at the same minute). Out: the services that also run on Monday 7/12; what is left
+# is the Sunday timetable plus the evening services of the nights with early closure.
+NOT_RUNNING = {('cotral_rail', '20261208'): {'160_9949', '160_10033', '160_10020', '160_10024'}}
+# Trenitalia: weekly versions of github.com/deryclem/trenitalia-gtfs (CC BY 4.0, converted from the
+# official NeTEx), (first service day, publication date). The version of 14/12 starts on 13/12
+# (winter timetable). Checked on the station boards: departures at the scheduled minute, 2-14/12.
+TRENITALIA_VERSIONS = (('20261130', '20261130'), ('20261207', '20261207'), ('20261213', '20261214'))
+
+
+def feed_files(date: str, static_dir: Path = STATIC) -> dict:
+    """{feed: GTFS file valid on `date`} of the feeds other than the urban one."""
+    tv = [v for first, v in TRENITALIA_VERSIONS if first <= date]
+    if not tv:
+        raise ValueError(f'no Trenitalia timetable for {date}')
+    f = {'cotral_bus': static_dir / f'cotral_static_gtfs_{COTRAL_VERSION.get(date, date)}.zip',
+         'cotral_rail': static_dir / f'cotral_ferro_static_gtfs_{FERRO_VERSION.get(date, date)}.zip',
+         'trenitalia': static_dir / f'trenitalia_static_gtfs_{tv[-1]}.zip'}
+    for k, p in f.items():
+        if not p.exists():
+            raise FileNotFoundError(f'timetable of {k} for {date}: {p}')
+    return f
+
+
+def scheduled_multimodal(root: Path, urban_zip: Path, date: str, files: dict | None = None, box=BOX):
+    """The urban network of scheduled() plus the trips of the other feeds that call at least twice in
+    the Rome area (kept whole, so that a delay built up outside the area is not lost)."""
+    n, seqmap = scheduled(root, urban_zip, date)
+    count = {'urban': len(n.trips)}
+    for feed, path in (files or feed_files(date)).items():
+        before = len(n.trips)
+        scheduled(root, path, date, feed, (n, seqmap), box)
+        count[feed] = len(n.trips) - before
+    n.stats = dict(trips=len(n.trips), date=date, trips_by_feed=count)
+    return n, seqmap
+
+
+def observations(passages: pd.DataFrame, date: str, seqmap, max_halfwidth=180, delay_range=(-1800, 5400), feed='urban'):
     """{trip_id: {stop_seq: (t_obs, t_known)}} in service-day seconds. t_known = end of
     the observation interval, i.e. the snapshot at which the passage became known.
 
@@ -126,7 +188,8 @@ def observations(passages: pd.DataFrame, date: str, seqmap, max_halfwidth=180, d
     from delays import service_day_epoch
     origin = service_day_epoch(date)
     p = passages[(passages.start_date == date) & (passages.delay_halfwidth_s <= max_halfwidth)]
-    first = {k[len('urban:'):]: v[0] for k, v in seqmap.items()}
+    pre = feed + ':'
+    first = {k[len(pre):]: v[0] for k, v in seqmap.items() if k.startswith(pre)}
     is_first = p.stop_seq.to_numpy() == p.trip_id.map(first).to_numpy()
     bad = set(p.loc[(p.delay_s < delay_range[0]) | (p.delay_s > delay_range[1]), 'trip_id'])
     audit = dict(passages=int(len(p)), first_stop_dropped=int(is_first.sum()), trips_out_of_range=len(bad),
@@ -141,12 +204,79 @@ def observations(passages: pd.DataFrame, date: str, seqmap, max_halfwidth=180, d
     audit['passages_spread_in_interval'] = int(spread.sum())
     obs = defaultdict(dict)
     for tid, seq, t, k in zip(p.trip_id, p.stop_seq, p.t_obs, p.t_hi):
-        obs['urban:' + tid][int(seq)] = (float(t) - origin, float(k) - origin)
+        obs[pre + tid][int(seq)] = (float(t) - origin, float(k) - origin)
     audit.update(passages_used=int(len(p)), trips_observed=len(obs))
     return obs, audit
 
 
-def realized(root: Path, sched, seqmap, obs, unobserved='keep', drop_window=None):
+CLOSED = 9                              # call where the vehicle does not stop (as interruptions_day.CLOSED)
+
+
+def interrupt(net, rows, seqmap=None, known_at=None):
+    """Copy of `net` with the interruptions of the modes (D_previsione/src/interruzioni_modi.py).
+    rows: DataFrame (trip_id with prefix, stop_seq, azione, known_s, end_known_s)
+      soppressa     the run does not exist
+      chiusa        no boarding nor alighting at that call (the vehicle passes or does not get there)
+      solo_discesa  no boarding
+      spezza        the run ends at that call and restarts, as another run (id + '#2'), at the next
+                    call that is not closed: nobody crosses the interrupted section on board
+    known_at: only what is known at that moment (service-day seconds) and not yet known to be over;
+    None = the truth. seqmap gives the stop_seq of every call; runs not in it are left as they are."""
+    from network import Network, Trip, StopCall
+    if known_at is not None:
+        rows = rows[(rows.known_s <= known_at) & ~(rows.end_known_s <= known_at)]
+    act = defaultdict(dict)
+    gone = set(rows.trip_id[rows.azione == 'soppressa'])
+    for t, q, a in zip(rows.trip_id, rows.stop_seq, rows.azione):
+        if a != 'soppressa':
+            act[t].setdefault(int(q), set()).add(a)
+    n = Network()
+    n.stops = net.stops
+    done = dict(soppresse=0, chiuse=0, solo_discesa=0, spezzate=0)
+    closed = set(getattr(net, 'closed_calls', ()))    # as interruptions_day.close: (trip, stop, pass number)
+
+    def add(t):
+        i = len(n.trips)
+        n.trips.append(t)
+        for p, c in enumerate(t.stops[:-1]):
+            if c.pickup == 0:
+                n.boardings[c.stop].append((i, p, c.dep))
+    for t in net.trips:
+        if t.trip_id in gone:
+            done['soppresse'] += 1
+            continue
+        a = act.get(t.trip_id)
+        if not a:
+            add(t)
+            continue
+        calls, cut = [], None
+        for j, (q, c) in enumerate(zip(seqmap[t.trip_id], t.stops)):
+            x = a.get(q, ())
+            if 'chiusa' in x:
+                c = StopCall(c.stop, c.arr, c.dep, CLOSED, CLOSED)
+                done['chiuse'] += 1
+                closed.add((t.trip_id, c.stop, sum(y.stop == c.stop for y in t.stops[:j])))
+            elif 'solo_discesa' in x:
+                c = StopCall(c.stop, c.arr, c.dep, CLOSED, c.dropoff)
+                done['solo_discesa'] += 1
+            if 'spezza' in x:
+                cut = j
+            calls.append(c)
+        if cut is None:
+            add(Trip(t.trip_id, t.route_id, t.mode, calls))
+            continue
+        done['spezzate'] += 1
+        k = next((j for j in range(cut + 1, len(calls)) if calls[j].dropoff != CLOSED), len(calls))
+        if cut > 0:
+            add(Trip(t.trip_id, t.route_id, t.mode, calls[:cut + 1]))
+        if k < len(calls) - 1:
+            add(Trip(t.trip_id + '#2', t.route_id, t.mode, calls[k:]))
+    n.stats = dict(net.stats, interruptions=done)
+    n.closed_calls = frozenset(closed)
+    return n
+
+
+def realized(root: Path, sched, seqmap, obs, unobserved='keep', drop_window=None, rail=None):
     """Same trips with observed times. Returns (network, per-call provenance counts).
 
     unobserved='keep'  a trip never observed runs on schedule (optimistic bound)
@@ -154,6 +284,10 @@ def realized(root: Path, sched, seqmap, obs, unobserved='keep', drop_window=None
                        scheduled to start inside ``drop_window`` (collector running), is
                        taken as not run (pessimistic bound: untracked vehicles count
                        as cancelled). Tram and metro keep the schedule (little or no AVL).
+                       drop_window: (from, to) for the urban buses only, or {feed: (from, to)}.
+    rail               trains of the day (service_modes): observed arrivals and departures, cancelled
+                       trains (not run) and cancelled stops (no boarding nor alighting). Trains keep
+                       their dwell times; Cotral railways and metro are never observed: schedule.
     """
     _paths(root)
     from network import Network, Trip, StopCall
@@ -162,15 +296,23 @@ def realized(root: Path, sched, seqmap, obs, unobserved='keep', drop_window=None
     n = Network()
     n.stops = sched.stops
     prov = defaultdict(int)
+    windows = drop_window if isinstance(drop_window, dict) else {'urban': drop_window}
     for t in sched.trips:
         o = obs.get(t.trip_id)
         seqs = seqmap[t.trip_id]
+        if rail and t.trip_id in rail['cancelled']:
+            prov['trains_cancelled'] += 1
+            prov['train_cancelled_calls'] += len(t.stops)
+            continue
+        w = windows.get(t.trip_id.split(':', 1)[0])
         if not o and unobserved == 'drop' and t.mode == 'bus' and t.route_id in observed_routes \
-                and drop_window[0] <= t.stops[0].dep <= drop_window[1]:
+                and w and w[0] <= t.stops[0].dep <= w[1]:
             prov['trip_dropped_calls'] += len(t.stops)
             prov['trips_dropped'] += 1
             continue
-        if not o:
+        if rail and t.trip_id in rail['times']:
+            new_calls = _train_calls(t, seqs, rail['times'][t.trip_id], prov)
+        elif not o:
             new_calls = t.stops
             prov['trip_unobserved_calls'] += len(t.stops)
         else:
@@ -197,6 +339,10 @@ def realized(root: Path, sched, seqmap, obs, unobserved='keep', drop_window=None
                     prov['interpolated'] += 1
             out = np.maximum.accumulate(np.round(out))
             new_calls = [StopCall(c.stop, int(x), int(x), c.pickup, c.dropoff) for c, x in zip(t.stops, out)]
+        if rail and t.trip_id in rail['cut']:
+            cut = rail['cut'][t.trip_id]
+            new_calls = [StopCall(c.stop, c.arr, c.dep, 1, 1) if q in cut else c for q, c in zip(seqs, new_calls)]
+            prov['train_stops_cancelled'] += len(cut)
         i = len(n.trips)
         n.trips.append(Trip(t.trip_id, t.route_id, t.mode, new_calls))
         for q, c in enumerate(new_calls[:-1]):
@@ -206,21 +352,85 @@ def realized(root: Path, sched, seqmap, obs, unobserved='keep', drop_window=None
     return n, dict(prov)
 
 
+def _train_calls(t, seqs, seen, prov):
+    """Calls of a train with its observed arrivals and departures {seq: (arr, dep)}, NaN if unknown.
+    Between two observed moments the delay is interpolated on the scheduled times; before the first
+    and after the last it is the nearest one. Never leaves before arriving; the dwell is kept."""
+    from network import StopCall
+    sch = np.array([x for c in t.stops for x in (c.arr, c.dep)], float)
+    val = np.array([x for q in seqs for x in seen.get(q, (np.nan, np.nan))], float)
+    # the arrival at the first stop and the departure from the last one do not exist
+    k = np.where(~np.isnan(val))[0]
+    d = np.interp(np.arange(len(sch)), k, (val - sch)[k]) if len(k) < 2 else \
+        np.interp(sch + np.arange(len(sch)) * 1e-6, (sch + np.arange(len(sch)) * 1e-6)[k], (val - sch)[k])
+    out = np.maximum.accumulate(np.round(sch + d)).astype(int)
+    for j, q in enumerate(seqs):
+        prov['train_observed' if q in seen else 'train_propagated_before' if 2 * j < k[0] else
+             'train_propagated_after' if 2 * j > k[-1] else 'train_interpolated'] += 1
+    return [StopCall(c.stop, int(out[2 * j]), int(out[2 * j + 1]), c.pickup, c.dropoff) for j, c in enumerate(t.stops)]
+
+
+def service_modes(root: Path, date: str, seqmap, folder: Path | None = None):
+    """Observed service of Cotral buses and trains (D_previsione/src/passaggi_modi.py).
+    Returns (obs, rail, audit): obs in the format of observations(), to be joined to the urban one
+    (for the trains, the arrival or, at the first stop, the departure); rail for realized() and
+    RealtimeFeed: times {trip: {seq: (arr, dep)}}, cancelled {trip: moment it became known},
+    cut {trip: stops cancelled}."""
+    import json
+    d = folder or root / 'D_previsione/results_modi' / date
+    obs, audit = observations(pd.read_parquet(d / 'cotral.parquet'), date, seqmap, feed='cotral_bus')
+    obs = {k: v for k, v in obs.items() if k in seqmap}        # only the trips of the network (Rome area)
+    p, q = pd.read_parquet(d / 'treni.parquet'), pd.read_parquet(d / 'treni_stato.parquet')
+    times = defaultdict(dict)
+    for tid, seq, a, b, k in zip('trenitalia:' + p.trip_id, p.stop_seq, p.arr_s, p.dep_s, p.known_s):
+        if tid in seqmap:
+            times[tid][int(seq)] = (a, b)
+            obs.setdefault(tid, {})[int(seq)] = (float(b if np.isnan(a) else a), float(k))
+    q = q.assign(tid='trenitalia:' + q.trip_id)
+    q = q[q.tid.isin(seqmap.keys())]
+    rail = dict(times=dict(times), cancelled=dict(zip(q.tid[q.stato == 'soppresso'], q.known_s[q.stato == 'soppresso'])),
+                cut={t: set(json.loads(c)) for t, c in zip(q.tid, q.fermate_soppresse) if c != '[]'})
+    nt = sum(k.startswith('trenitalia:') for k in seqmap)
+    nc = sum(k.startswith('cotral_bus:') for k in seqmap)
+    audit = dict(cotral=dict(audit, trips_in_network=nc, observed_in_network=sum(k.startswith('cotral_bus:') for k in obs)),
+                 trains=dict(in_network=nt, observed=len(times), cancelled=len(rail['cancelled']), partly_cancelled=len(rail['cut']),
+                             schedule_only=nt - len(times) - len(rail['cancelled'])))
+    return obs, rail, audit
+
+
+def notices(root: Path, date: str, folder: Path | None = None):
+    """Published notices of the modes (D_previsione/src/avvisi_modi.py): (rows, precise). The view of a
+    decision maker who reads them at minute k is interrupt(view, rows, seqmap, known_at=k): only what is
+    public by k, with the end the notice promises, never the real one. precise: [(route_id, second)]
+    for interruptions_day.alerts."""
+    import json
+    d = folder or root / 'D_previsione/results_modi' / date
+    return pd.read_parquet(d / 'avvisi.parquet'), [tuple(x) for x in
+                                                   json.loads((d / 'avvisi.json').read_text(encoding='utf-8'))['precisi']]
+
+
 class RealtimeFeed:
     """What a real-time app knows at time tau: for every trip already observed, the
     delay at its most recent known passage, propagated unchanged to the stops ahead
     (never earlier than tau); trips not yet observed are shown on schedule.
-    Only the AVL passages known by tau are used (t_known <= tau)."""
+    Only the AVL passages known by tau are used (t_known <= tau). With `rail` (service_modes) a
+    train disappears from the moment its cancellation was published; trains keep their dwell."""
 
-    def __init__(self, sched, seqmap, obs):
+    def __init__(self, sched, seqmap, obs, rail=None):
         self.sched = sched
+        self.cancelled = {i: rail['cancelled'][t.trip_id] for i, t in enumerate(sched.trips)
+                          if t.trip_id in rail['cancelled']} if rail else {}
         self.trips = []
         for i, t in enumerate(sched.trips):
             o = obs.get(t.trip_id)
             if not o:
                 continue
             pos = {s: j for j, s in enumerate(seqmap[t.trip_id])}
-            rows = sorted((k, pos[s], tt - t.stops[pos[s]].arr) for s, (tt, k) in o.items() if s in pos)
+            if t.trip_id.startswith('trenitalia:'):      # at the first stop of a train the departure
+                rows = sorted((k, pos[s], tt - (t.stops[pos[s]].dep if pos[s] == 0 else t.stops[pos[s]].arr))
+                              for s, (tt, k) in o.items() if s in pos)
+            else:
+                rows = sorted((k, pos[s], tt - t.stops[pos[s]].arr) for s, (tt, k) in o.items() if s in pos)
             if rows:
                 self.trips.append((i, np.array([r[0] for r in rows]), [r[1] for r in rows], [r[2] for r in rows]))
         self.span = np.array([(t.stops[0].dep, t.stops[-1].arr) for t in sched.trips])
@@ -240,14 +450,18 @@ class RealtimeFeed:
         n.stops = self.sched.stops
         for i in keep:
             t = self.sched.trips[i]
+            if self.cancelled.get(i, math.inf) <= tau:     # announced as cancelled by now
+                continue
+            dwell = t.trip_id.startswith('trenitalia:')
             if i in shifted:
                 p, d = shifted[i]
                 out, last = [], -1
                 for j, c in enumerate(t.stops):
                     x = c.arr + d if j <= p else max(c.arr + d, tau)
                     x = int(max(round(x), last))
-                    last = x
-                    out.append(StopCall(c.stop, x, x, c.pickup, c.dropoff))
+                    y = x + (c.dep - c.arr if dwell else 0)
+                    last = y
+                    out.append(StopCall(c.stop, x, y, c.pickup, c.dropoff))
                 t = Trip(t.trip_id, t.route_id, t.mode, out)
             q = len(n.trips)
             n.trips.append(t)
@@ -293,6 +507,60 @@ def footpaths(root: Path, idx, profile: str | None = 'centrale'):
         if x.from_node in idx.stops and x.to_node in idx.stops:
             foot[x.from_node].append((x.to_node, 90, 0, 'candidate', MACRO))
             kept['same_id'] += 1
+    return foot, anchors, dict(kept)
+
+
+MODE_WALKS = 'E_giornata_reale/results_interruzioni/osm_cammini_modi.parquet'
+URBAN_WALKS = 'E_giornata_reale/results_interruzioni/osm_cammini.parquet'
+
+
+def footpaths_multimodal(root: Path, idx, profile: str | None = 'centrale', walks: Path | None = None, radius=400,
+                         urban: bool = True, urban_walks: Path | None = None):
+    """The conditional network of the thesis on all the feeds (594 surface links, 221 station links,
+    22 same-ID links) plus the walks that connect Cotral buses, Cotral railways and Trenitalia to the
+    rest of the network. Rule of the added links, the one of the app "cosa succede se" (5/12/2026)
+    extended to the Cotral buses: two stops of different feeds within `radius` m on foot along the
+    OpenStreetMap streets (src/osm_walks.py), both directions, ceil(d / 1.2) + 90 s as q1.
+    Never between two railway stations: a train-train change stays reserved to the documented links.
+    Two Cotral bus stops get no new link.
+    urban=True (decided on 16/12/2026) links in the same way also two urban stops, which the
+    conditional network almost never connects: without these links 148 of 300 random trips of 2/12
+    had no route. urban=False keeps only the links between different feeds.
+    The documented links keep their own times: a pair already linked is not added again.
+    The added links are opaque (MACRO, as the station links): one walk per change, never chained to
+    another. With chainable links a Cotral stop became a pedestrian bridge between two urban stops
+    that the network keeps apart: in a first trial on 2/12, 49 of the 90 trips found only by the
+    multimodal network used urban vehicles alone."""
+    _paths(root)
+    from composition import MACRO
+    foot, anchors, kept = footpaths(root, idx, profile)
+    w = pd.read_parquet(walks or root / MODE_WALKS)
+    w = w[w.osm_m <= radius]
+    have = {(a, e[0]) for a, v in foot.items() for e in v}
+    kept = defaultdict(int, kept)
+
+    def nodes(s):
+        if s in idx.mixed:
+            return [idx.id(s, m) for m in sorted(idx.modes[s])]
+        return [s] if idx.modes.get(s) else []
+
+    rail = ('trenitalia', 'cotral_rail')
+    pairs = list(zip(w.stop_a, w.stop_b, w.osm_m))
+    if urban:
+        x = pd.read_parquet(urban_walks or root / URBAN_WALKS)
+        x = x[x.osm_m <= radius]
+        pairs += list(zip('urban:' + x.stop_a, 'urban:' + x.stop_b, x.osm_m))
+    for a, b, dm in pairs:
+        fa, fb = a.split(':', 1)[0], b.split(':', 1)[0]
+        if (fa == fb and not (urban and fa == 'urban')) or (fa in rail and fb in rail):
+            continue
+        for x in nodes(a):
+            for y in nodes(b):
+                for u, v in ((x, y), (y, x)):
+                    if (u, v) not in have:
+                        have.add((u, v))
+                        foot[u].append((v, math.ceil(float(dm) / 1.2) + 90, float(dm), 'candidate', MACRO))
+                        kept['walk_' + (fb if fa == 'urban' else fa if fb == 'urban' else 'cotral_bus_rail')] += 1
     return foot, anchors, dict(kept)
 
 

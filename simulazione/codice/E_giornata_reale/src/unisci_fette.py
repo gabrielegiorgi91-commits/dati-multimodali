@@ -27,8 +27,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from interruptions_day import summarize  # noqa: E402
 
 
-def unisci(cart: Path, seed: int) -> dict:
-    pat = re.compile(rf'mc_report_seed{seed}_fetta(\d+)di(\d+)\.json$')
+def unisci(cart: Path, seed: int, modo: str = 'bus') -> dict:
+    tag = '' if modo == 'bus' else '_' + modo          # interruptions_day.py --modo
+    pat = re.compile(rf'mc_report_seed{seed}{tag}_fetta(\d+)di(\d+)\.json$')
     reps = {}
     for p in cart.iterdir():
         m = pat.match(p.name)
@@ -52,15 +53,15 @@ def unisci(cart: Path, seed: int) -> dict:
     blocchi = sorted((r['shard']['lo'], r['shard']['hi']) for r in reps.values())
     if blocchi[0][0] != 0 or blocchi[-1][1] != tot or any(a[1] != b[0] for a, b in zip(blocchi, blocchi[1:])):
         raise SystemExit(f'blocchi che non coprono 0..{tot}: {blocchi}')
-    parti = [pd.read_csv(cart / f'mc_requests_seed{seed}_fetta{k}di{n}.csv') for k in range(1, n + 1)]
+    parti = [pd.read_csv(cart / f'mc_requests_seed{seed}{tag}_fetta{k}di{n}.csv') for k in range(1, n + 1)]
     df = pd.concat(parti, ignore_index=True)
     chiave = ['episode', 'origin', 'destination', 'depart']
     if len(df) != tot or df.duplicated(chiave).any():
         raise SystemExit(f'righe {len(df)} (attese {tot}), duplicati {int(df.duplicated(chiave).sum())}')
-    df.to_csv(cart / f'mc_requests_seed{seed}.csv', index=False)
-    tr = [cart / f'traces_fetta{k}di{n}.jsonl' for k in range(1, n + 1)]
+    df.to_csv(cart / f'mc_requests_seed{seed}{tag}.csv', index=False)
+    tr = [cart / f'traces{tag}_fetta{k}di{n}.jsonl' for k in range(1, n + 1)]
     if all(p.exists() for p in tr):
-        with open(cart / 'traces.jsonl', 'w', encoding='utf-8') as f:
+        with open(cart / f'traces{tag}.jsonl', 'w', encoding='utf-8') as f:
             for p in tr:
                 f.write(p.read_text(encoding='utf-8'))
     rep = {k: v for k, v in reps[(1, n)].items() if k not in ('shard', 'runtime_sec', 'peak_memory_mb',
@@ -72,7 +73,7 @@ def unisci(cart: Path, seed: int) -> dict:
                                         max=round(float(df.sim_sec.max()), 2))
     rep['shards'] = [dict(k=k, lo=r['shard']['lo'], hi=r['shard']['hi'], runtime_sec=r.get('runtime_sec'),
                           peak_memory_mb=r.get('peak_memory_mb')) for (k, _), r in sorted(reps.items())]
-    (cart / f'mc_report_seed{seed}.json').write_text(json.dumps(rep, indent=1, ensure_ascii=False), encoding='utf-8')
+    (cart / f'mc_report_seed{seed}{tag}.json').write_text(json.dumps(rep, indent=1, ensure_ascii=False), encoding='utf-8')
     return rep
 
 
@@ -80,8 +81,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('cartella', type=Path)
     ap.add_argument('--seed', type=int, default=101)
+    ap.add_argument('--modo', default='bus')
     a = ap.parse_args(argv)
-    rep = unisci(a.cartella, a.seed)
+    rep = unisci(a.cartella, a.seed, a.modo)
     print(f"unite {len(rep['shards'])} fette: {rep['summary']['requests']} viaggiatori, "
           f"violazioni oracolo {rep['oracle_violations']}")
 
