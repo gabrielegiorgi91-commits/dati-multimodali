@@ -11,7 +11,8 @@ Line      'the first vehicle of the line that goes to a': for Cotral buses (one 
           one run every two hours) and for trains it is the first vehicle of the operator that stops at
           b and then at a - what a person at the stop does.
 Closures  who reaches a station closed by a published closure sees it at once (gates, signs) and learns
-          the whole closure, not its end. Who is already waiting learns it when it starts.
+          the whole closure, not its end. Who is already waiting learns it when it starts; who is on board or
+          at a stop where the runs end before the closed section learns it there.
 """
 from __future__ import annotations
 
@@ -151,6 +152,11 @@ def uses(plan, x):
             if c is None or l['board_pos'] in c or (l['alight_pos'] in c and c[l['alight_pos']] != 'out'):
                 return True
     return False
+
+
+def explains(closures, route, stop, t):
+    """The published closure in force at t because of which `route` does not serve `stop`."""
+    return next((e for e in closures if route in e.routes and stop in e.stops and e.t0 <= t < e.t1), None)
 
 
 def make_executor(base):

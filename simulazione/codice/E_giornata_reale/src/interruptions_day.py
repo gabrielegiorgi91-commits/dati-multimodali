@@ -1470,12 +1470,18 @@ def main(argv=None):
                     trail.append(('ride', l['route_id'], where, res['stop'], res['dep'], res['arr']))
                 if seen_at_stop and MM:
                     phase = FRESH                             # the traveller turns back and may walk elsewhere
+                if MM and 'skipped' in res:                   # the run ends before a closed section: all of it is learnt
+                    e = md.explains(modes.closures, l['route_id'], idx.original.get(res['skipped'], res['skipped']),
+                                    res.get('skipped_at', res.get('at')))
+                    if e is not None and e.id not in seen:
+                        seen.add(e.id)
+                        revealed += [(r_, s_, res.get('skipped_at', res.get('at')))
+                                     for r_ in sorted(e.routes) for s_ in sorted(e.stops)]
                 if res['kind'] == 'sospesa':
                     e = res['event']
                     now = res['at']
                     seen.add(e.id)
-                    if not single:
-                        revealed += [(r_, s_, now) for r_ in sorted(e.routes) for s_ in sorted(e.stops)]
+                    revealed += [(r_, s_, now) for r_ in sorted(e.routes) for s_ in sorted(e.stops)]
                     events.append(('chiusa', l['route_id'], where, now))
                     lag, forced = False, True
                 elif seen_at_stop and single:
