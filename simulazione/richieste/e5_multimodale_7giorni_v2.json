@@ -1,0 +1,72 @@
+{
+ "descrizione": "E5 sulla rete multimodale (RSM, metro, Cotral, treni regionali), con le interruzioni vere e gli avvisi pubblicati di ogni modo. Sette giorni, un gruppo di viaggiatori per tipo di interruzione, dalle 5:00, seme 101, durate stimate sui feriali 2, 3, 7/12. Più E4 sul 10/12, 400 richieste, nei due limiti. Sostituisce e5_multimodale_7giorni: chi incontra una tratta chiusa la conosce tutta subito.",
+ "multimodale": true,
+ "giorni": [
+  "20261204",
+  "20261205",
+  "20261206",
+  "20261208",
+  "20261209",
+  "20261210",
+  "20261211"
+ ],
+ "viaggiatori": 60,
+ "viaggiatori_modo": {
+  "bus": 100
+ },
+ "fette": 4,
+ "seed": 101,
+ "durate_da": [
+  "20261202",
+  "20261203",
+  "20261207"
+ ],
+ "dalle_ore": 5,
+ "modi": {
+  "20261204": [
+   "bus",
+   "bus_cotral",
+   "treni",
+   "metro",
+   "ferrovie_cotral"
+  ],
+  "20261205": [
+   "bus",
+   "bus_cotral",
+   "metro"
+  ],
+  "20261206": [
+   "bus",
+   "bus_cotral",
+   "treni"
+  ],
+  "20261208": [
+   "bus",
+   "bus_cotral",
+   "treni",
+   "metro"
+  ],
+  "20261209": [
+   "bus",
+   "bus_cotral",
+   "treni"
+  ],
+  "20261210": [
+   "bus",
+   "bus_cotral",
+   "treni",
+   "ferrovie_cotral"
+  ],
+  "20261211": [
+   "bus",
+   "bus_cotral",
+   "treni",
+   "metro",
+   "ferrovie_cotral"
+  ]
+ },
+ "e4": {
+  "giorno": "20261210",
+  "richieste": 400
+ }
+}
