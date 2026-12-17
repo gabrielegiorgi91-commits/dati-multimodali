@@ -1,0 +1,93 @@
+# Catalogo delle interruzioni possibili sulla rete generale (simulazione/codice/G_modello_generale/src/catalogo.py).
+# Si avvia aggiungendo simulazione/catalogo/<nome>.json su main (o a mano con il nome). Più prove per richiesta, ognuna divisa su più macchine.
+# Ingressi e risultati cifrati come in rete_base.yml; nel log solo esiti e tempi.
+name: catalogo
+on:
+  push:
+    branches: [main]
+    paths: ["simulazione/catalogo/*.json"]
+  workflow_dispatch:
+    inputs:
+      richiesta:
+        description: "Nome della richiesta (simulazione/catalogo/<nome>.json, senza .json)"
+        required: true
+permissions:
+  contents: write
+concurrency:
+  group: catalogo
+  cancel-in-progress: false
+jobs:
+  piano:
+    runs-on: ubuntu-latest
+    outputs:
+      nome: ${{ steps.p.outputs.nome }}
+      matrice: ${{ steps.p.outputs.matrice }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - id: p
+        run: |
+          if [ -n "${{ inputs.richiesta }}" ]; then f="simulazione/catalogo/${{ inputs.richiesta }}.json"
+          else f=$(git diff --name-only --diff-filter=AM HEAD~1 HEAD -- 'simulazione/catalogo/*.json'); fi
+          [ "$(printf '%s\n' "$f" | grep -c .)" = 1 ] || { echo "serve esattamente una richiesta, trovate: $f"; exit 1; }
+          python3 simulazione/catalogo.py piano "$f" | tee -a "$GITHUB_OUTPUT"
+  calcola:
+    needs: piano
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 18          # 20 lavori contemporanei per account: ne restano liberi per la raccolta
+      matrix:
+        include: ${{ fromJSON(needs.piano.outputs.matrice) }}
+    env:
+      ARCHIVE_KEY: ${{ secrets.ARCHIVE_KEY }}
+      RICHIESTA: simulazione/catalogo/${{ needs.piano.outputs.nome }}.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.14", cache: pip, cache-dependency-path: simulazione/requisiti.txt }
+      - run: pip install -r simulazione/requisiti.txt
+      - name: Ingressi (pacchetto e orari, con impronte)
+        timeout-minutes: 15
+        run: bash simulazione/ingressi_rete.sh "$RUNNER_TEMP/radice" "${{ matrix.giorno }}"
+      - name: Calcolo della fetta
+        run: python simulazione/catalogo.py esegui "$RICHIESTA" "${{ matrix.prova }}" "${{ matrix.k }}" "$RUNNER_TEMP/radice" "$RUNNER_TEMP/out"
+      - name: Cifratura dell'esito
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/out" "$RUNNER_TEMP/up"
+          tar -C "$RUNNER_TEMP/out" -cf "$RUNNER_TEMP/fetta.tar" .
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:ARCHIVE_KEY -in "$RUNNER_TEMP/fetta.tar" -out "$RUNNER_TEMP/up/fetta.tar.enc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fetta-${{ matrix.nome }}-${{ matrix.k }}
+          path: ${{ runner.temp }}/up/fetta.tar.enc
+          retention-days: 3
+  unisci:
+    needs: [piano, calcola]
+    if: ${{ !cancelled() && needs.piano.result == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      ARCHIVE_KEY: ${{ secrets.ARCHIVE_KEY }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      NOME: ${{ needs.piano.outputs.nome }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "fetta-*", path: "${{ runner.temp }}/scaricati" }
+      - name: Unione delle fette e pubblicazione cifrata (release e5-risultati)
+        run: |
+          set -euo pipefail
+          O="$RUNNER_TEMP/ris/$NOME"; mkdir -p "$O"; cp "simulazione/catalogo/$NOME.json" "$O/richiesta.json"
+          for d in "$RUNNER_TEMP"/scaricati/fetta-*; do
+            n=$(basename "$d"); n=${n#fetta-}; mkdir -p "$O/${n%-*}/${n##*-}"      # <prova>/<fetta>
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:ARCHIVE_KEY -in "$d/fetta.tar.enc" | tar -C "$O/${n%-*}/${n##*-}" -xf -
+          done
+          tar -C "$RUNNER_TEMP/ris" -cf "$RUNNER_TEMP/$NOME.tar" "$NOME"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:ARCHIVE_KEY -in "$RUNNER_TEMP/$NOME.tar" -out "$RUNNER_TEMP/$NOME.tar.enc"
+          gh release upload e5-risultati "$RUNNER_TEMP/$NOME.tar.enc" --clobber
+          echo "pubblicato $NOME.tar.enc"

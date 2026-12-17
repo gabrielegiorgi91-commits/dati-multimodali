@@ -19,9 +19,12 @@ Interruption (known in advance, the best that rerouting can do)
   strada    street closed in one zone: the buses skip its stops and go on with their timetable (no
             detour time: we have no observed value); the trams, on rails, are split around them
   fermata   one bus or tram stop suspended: the vehicles pass without stopping
+  salto     one run that does not serve one stop
   linea     one bus or tram line not running
   corsa     one train run cancelled
-  The window is [start, end), on the scheduled times at the stops involved.
+  The window is [start, end), on the scheduled times at the stops involved; it does not count for corsa and salto.
+  Two names are one place when the same line serves both, no run serves both and they are within SAME_PLACE m:
+  the two directions of a tram stop, or Metronia and Porta Metronia (`places`).
 An interruption only takes boardings, alightings and rides away: it never makes anything possible that
 was not. Hence arrivals can only be equal or later (checked on every case, `anticipi` must be 0), and
 only the zones with a fastest path that uses something taken away need a new search (`verifica`
@@ -51,6 +54,7 @@ CLOSED = rd.CLOSED
 HORIZON, BOARDINGS, BUFFER, MAX_EDGE = 5400, 4, 45, 900      # settings of the thesis (C1 scenarios.json)
 WIDTH = 1000.0                 # zone width, m
 WORSE = 300                    # a pair is worse when it takes more than 5 more minutes
+SAME_PLACE = 150               # m between two names of the same place
 DETOUR = 1.15                  # an A-C ride goes through B if A-B-C is at most this much longer
 LAT0, LON0 = 41.9, 12.5
 KX, KY = math.cos(math.radians(LAT0)) * 111320.0, 110540.0
@@ -206,11 +210,14 @@ class Net:
         stops, kind, hits = set(case.get('fermate', ())), case['tipo'], {}
         pairs = {tuple(p) for p in case.get('coppie', ())}
         for k, t in enumerate(self.trips):
-            if t.stops[0].dep >= t1 or t.stops[-1].arr < t0:
+            if kind not in ('corsa', 'salto') and (t.stops[0].dep >= t1 or t.stops[-1].arr < t0):
                 continue
             if kind == 'corsa':
                 if t.trip_id == case['corsa']:
                     hits[k] = ('via', ())
+            elif kind == 'salto':
+                if t.trip_id == case['corsa']:
+                    hits[k] = ('salta', tuple(i for i, c in enumerate(t.stops) if c.stop in stops))
             elif kind == 'linea':
                 if t.route_id == case['linea'] and any(map(inside, t.stops)):
                     hits[k] = ('via', ())
@@ -319,17 +326,43 @@ class Net:
         return row, zones
 
     # ------------------------------------------------------------------ what can be interrupted
+    def places(self, fd, mode):
+        """({name: place}, {place: name shown}, {place: stops}) of one operator and mode; see SAME_PLACE."""
+        at, runs, lines, stops, shown = {}, defaultdict(set), defaultdict(set), defaultdict(set), {}
+        for k, t in enumerate(self.trips):
+            if t.mode == mode and feed(t.route_id) == fd:
+                for c in t.stops:
+                    m = self.base.stops[c.stop]
+                    n = norm(m['name'])
+                    at.setdefault(n, xy(m['lat'], m['lon']))
+                    shown.setdefault(n, m['name'])
+                    runs[n].add(k)
+                    lines[n].add(t.route_id)
+                    stops[n].add(c.stop)
+        of = {n: n for n in at}
+        pairs = sorted((math.dist(at[a], at[b]), a, b) for a in at for b in at if a < b and lines[a] & lines[b]
+                       and abs(at[a][0] - at[b][0]) <= SAME_PLACE and math.dist(at[a], at[b]) <= SAME_PLACE)
+        for _, a, b in pairs:                              # closest first; a place never holds two calls of a run
+            x, y = of[a], of[b]
+            if x != y and not runs[x] & runs[y]:
+                x, y = sorted((x, y), key=lambda n: (-len(runs[n]), n))
+                runs[x] |= runs[y]
+                stops[x] |= stops[y]
+                of = {n: x if p == y else p for n, p in of.items()}
+        return of, {p: shown[p] for p in set(of.values())}, {p: stops[p] for p in set(of.values())}
+
     def elementary(self, fd, mode):
         """{(a, b) pair of station names in alphabetical order: set of (stop, stop) that cross it}, where a and b
         are neighbours. A pair of consecutive calls A-C is not a section of its own when the track
         A-B-C through other stations of the operator is at most DETOUR times longer."""
         import heapq
+        of = self.places(fd, mode)[0]
         st, legs_ = {}, defaultdict(set)
         for t in self.trips:
             if t.mode != mode or feed(t.route_id) != fd:
                 continue
             for a, b in zip(t.stops, t.stops[1:]):
-                x, y = (norm(self.base.stops[c.stop]['name']) for c in (a, b))
+                x, y = (of[norm(self.base.stops[c.stop]['name'])] for c in (a, b))
                 for n, c in ((x, a), (y, b)):
                     m = self.base.stops[c.stop]
                     st.setdefault(n, xy(m['lat'], m['lon']))

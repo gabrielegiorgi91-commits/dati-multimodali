@@ -15,6 +15,9 @@ interruzioni reali di Roma), divisa in fette che girano in parallelo.
 | `unisci_risultati.py` | unisce le fette di ogni giorno (`unisci_fette.py`) e scrive le tabelle (`e5_tabella.py`). |
 | `requisiti.txt` | versioni dei pacchetti, le stesse dell'ambiente locale. |
 
+**Rete generale (17/12/2026).** Altri due workflow, con ingressi dal ramo `dati-rete` (`ingressi_rete.sh`) e risultati nella stessa release:
+`rete_base/<nome>.json` calcola la rete senza interruzioni; `catalogo/<nome>.json` (`catalogo.py`) calcola l'effetto delle interruzioni possibili, una alla volta.
+
 ## Dati
 
 Niente dati in chiaro nel repository: in chiaro ci sono solo il codice e i log, che riportano esiti e tempi ma non i dati.
