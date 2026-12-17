@@ -1,0 +1,41 @@
+{
+ "descrizione": "Prova piccola della correzione del 17/12: chi viene lasciato prima di una tratta chiusa, chi perde un mezzo raro, avvisi che prevalgono su ciò che si è visto. Tre giorni, 16 viaggiatori per modo.",
+ "multimodale": true,
+ "giorni": [
+  "20261204",
+  "20261210",
+  "20261211"
+ ],
+ "viaggiatori": 16,
+ "viaggiatori_modo": {},
+ "fette": 2,
+ "seed": 101,
+ "durate_da": [
+  "20261202",
+  "20261203",
+  "20261207"
+ ],
+ "dalle_ore": 5,
+ "modi": {
+  "20261204": [
+   "bus",
+   "bus_cotral",
+   "treni",
+   "metro",
+   "ferrovie_cotral"
+  ],
+  "20261210": [
+   "bus",
+   "bus_cotral",
+   "treni",
+   "ferrovie_cotral"
+  ],
+  "20261211": [
+   "bus",
+   "bus_cotral",
+   "treni",
+   "metro",
+   "ferrovie_cotral"
+  ]
+ }
+}
