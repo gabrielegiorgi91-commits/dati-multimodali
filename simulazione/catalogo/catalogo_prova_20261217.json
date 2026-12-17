@@ -1,0 +1,8 @@
+{
+ "descrizione": "Prova piccola del catalogo delle interruzioni: martedì 15/12/2026, partenza alle 8, interruzione di due ore; serve a controllare il motore e a misurare i tempi",
+ "prove": [
+  {"nome": "feriale_8_120min", "giorno": "20261215", "ora": 8, "minuti": 120, "raggio_m": 400, "cambio_treni_s": 300, "controlli": 12, "macchine": 2,
+   "campione": "stazione=8,tratta=8,strada=16,corsa=6,fermata=5,salto=5",
+   "includi": ["stazione|urban|metro|TERMINI", "stazione|trenitalia|rail|ROMATERMINI", "stazione|urban|metro|COLOSSEO", "tratta|urban|metro|CAVOUR|COLOSSEO", "tratta|trenitalia|rail|ROMAOSTIENSE|ROMATERMINI"]}
+ ]
+}
