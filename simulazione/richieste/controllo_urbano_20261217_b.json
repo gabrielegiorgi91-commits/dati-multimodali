@@ -1,0 +1,14 @@
+{
+ "descrizione": "Controllo di non regressione, sostituisce controllo_urbano_20261217 (che usava i soli episodi non smentiti): stessi episodi di mc_cap10_20261202_v4, 40 viaggiatori del seme 101. Gli arrivi devono essere identici, viaggiatore per viaggiatore.",
+ "giorni": [
+  "20261202"
+ ],
+ "viaggiatori": 40,
+ "fette": 4,
+ "semi": [
+  101
+ ],
+ "cartella_d": "results_corretto_20261202",
+ "dalle_ore": 10.75,
+ "episodi": "tutti"
+}
