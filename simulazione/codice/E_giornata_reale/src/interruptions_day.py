@@ -81,6 +81,7 @@ import time
 import zipfile
 from bisect import bisect_left
 from collections import OrderedDict, defaultdict
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -1081,6 +1082,8 @@ def main(argv=None):
     ap.add_argument('--episodi', choices=tuple(EPISODI),
                     help='strong episodes to use, by the GPS verdict of episodi_gps.py, also for --durations-from '
                          '(default: non_smentiti for Rome, tutti for the other cities)')
+    ap.add_argument('--rail-change', type=int, default=300,
+                    help='--multimodal: seconds to change from a train to another (assumption, no published value)')
     ap.add_argument('--multimodal', action='store_true',
                     help='Rome: the day on buses, trams, metro, Cotral and regional trains, with the real interruptions '
                          'and the published notices of every mode (modi_day.py)')
@@ -1116,7 +1119,8 @@ def main(argv=None):
     a.out.mkdir(parents=True, exist_ok=True)
     rd._paths(root)
     from mode_network import ModeIndex
-    from rail_guard import RailGuardRouter
+    from rail_guard import RAIL_LOCKED, RailGuardRouter
+    from train_change import TrainChangeRouter
     from composition import FRESH
     from delays import service_day_epoch, static_used
     cfg = json.loads((root / 'C1_perturbazioni/docs/scenarios.json').read_text())
@@ -1138,7 +1142,7 @@ def main(argv=None):
     dirmap = dict(zip('urban:' + trips.trip_id, trips.direction_id))
     idx = ModeIndex(sched)
     if MM:
-        foot, anchors, kept = rd.footpaths_multimodal(root, idx, 'centrale')
+        foot, anchors, kept = rd.footpaths_multimodal(root, idx, 'centrale', rail_change=a.rail_change)
     elif CITY == 'roma':
         foot, anchors, kept = rd.footpaths(root, idx, 'centrale')
     else:
@@ -1221,9 +1225,16 @@ def main(argv=None):
             feet[v] = scale_foot(foot, v, V0)
         return feet[v]
 
+    # with the railways (multimodal) a traveller may change trains at a station (train_change.py, 17/12/2026)
+    make_router = partial(TrainChangeRouter, rail_change=a.rail_change) if MM else RailGuardRouter
+
+    def gap(phase):
+        """Seconds between getting off and boarding again at the same stop."""
+        return max(buf, a.rail_change) if MM and phase == RAIL_LOCKED else buf
+
     def router(n):
-        return RailGuardRouter(n, surface_anchors=anchors, policy='exploratory', max_boardings=K,
-                               horizon_sec=a.plan_horizon, buffer_sec=buf, max_edge_m=st['max_edge_m'])
+        return make_router(n, surface_anchors=anchors, policy='exploratory', max_boardings=K,
+                           horizon_sec=a.plan_horizon, buffer_sec=buf, max_edge_m=st['max_edge_m'])
 
     T = proj(truth)
     rT = router(T)
@@ -1275,8 +1286,8 @@ def main(argv=None):
             wide_foot[radius] = f2
         p = idx.project(sched if net is None else net)
         p.foot = wide_foot[radius]
-        return RailGuardRouter(p, surface_anchors=set(anchors) | set(ids), policy='exploratory', max_boardings=K,
-                               horizon_sec=a.plan_horizon, buffer_sec=buf, max_edge_m=st['max_edge_m'])
+        return make_router(p, surface_anchors=set(anchors) | set(ids), policy='exploratory', max_boardings=K,
+                           horizon_sec=a.plan_horizon, buffer_sec=buf, max_edge_m=st['max_edge_m'])
 
     def wide_view(now, radius=400, horizon=4 * 3600):
         """Level 4: the decision maker's own view (GPS + interrupted stops known, end unknown) with
@@ -1368,7 +1379,8 @@ def main(argv=None):
         def route_at(pol, t, rev):
             r = view(pol, now, rev, v, gone)             # information of now, departure at t
             r.K = max(0, K - boards)
-            q = r.route_many(where, t, [d], lag and t == now, initial_phase=phase)[d]   # waiting keeps the phase
+            ready = now + gap(phase) if lag and MM else None    # waiting does not shorten a change of train
+            q = r.route_many(where, t, [d], lag and t == now, initial_phase=phase, ready_at=ready)[d]   # waiting keeps the phase
             return q['arrival_sec'] if q['status'] == 'found' else math.inf
 
         def threshold(p):
@@ -1462,7 +1474,7 @@ def main(argv=None):
                 where, phase, lag = l['to'], l['phase_after'], True
             else:
                 # a vehicle just seen not stopping here is not the one to wait for again (+1 s)
-                res = ex.ride(l['route_id'], where, l['to'], now + (buf if lag else 0) + (skip_here == (l['route_id'], where, now)),
+                res = ex.ride(l['route_id'], where, l['to'], now + (gap(phase) if lag else 0) + (skip_here == (l['route_id'], where, now)),
                               t0 + 3 * 3600, dest=d, known=known_now, **(dict(told=told()) if MM else {}))
                 if res is None and MM:                    # it does not come: the traveller gives it up and looks again
                     t_ = max(now, l['departure']) + md.RETRY

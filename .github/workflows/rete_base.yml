@@ -1,0 +1,82 @@
+# Rete generale di Roma senza interruzioni: arrivi fra tutte le zone, per più limiti a piedi e tempi di cambio fra treni
+# (simulazione/codice/G_modello_generale/src/rete_base.py).
+# Si avvia aggiungendo simulazione/rete_base/<nome>.json su main (o a mano con il nome).
+# Ingressi: ramo dati-rete (pacchetto cifrato) e release static-gtfs (orari cifrati), con impronte SHA-256.
+# Risultati: release e5-risultati, file <nome>.tar.enc cifrato con ARCHIVE_KEY. Nel log solo esiti e tempi.
+name: rete-base
+on:
+  push:
+    branches: [main]
+    paths: ["simulazione/rete_base/*.json"]
+  workflow_dispatch:
+    inputs:
+      richiesta:
+        description: "Nome della richiesta (simulazione/rete_base/<nome>.json, senza .json)"
+        required: true
+permissions:
+  contents: write
+concurrency:
+  group: rete-base
+  cancel-in-progress: true
+jobs:
+  calcola:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      ARCHIVE_KEY: ${{ secrets.ARCHIVE_KEY }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.14", cache: pip, cache-dependency-path: simulazione/requisiti.txt }
+      - run: pip install -r simulazione/requisiti.txt
+      - name: Ingressi (pacchetto e orari, con impronte)
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          if [ -n "${{ inputs.richiesta }}" ]; then f="simulazione/rete_base/${{ inputs.richiesta }}.json"
+          else f=$(git diff --name-only --diff-filter=AM HEAD~1 HEAD -- 'simulazione/rete_base/*.json'); fi
+          [ "$(printf '%s\n' "$f" | grep -c .)" = 1 ] || { echo "serve esattamente una richiesta, trovate: $f"; exit 1; }
+          R="$RUNNER_TEMP/radice"; mkdir -p "$R" "$RUNNER_TEMP/ramo" ~/disd_data/static
+          cp -r simulazione/codice/. "$R/"
+          git fetch -q --depth 1 origin dati-rete
+          git archive FETCH_HEAD | tar -C "$RUNNER_TEMP/ramo" -xf -
+          (cd "$RUNNER_TEMP/ramo" && sha256sum -c --quiet MANIFEST.txt)
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:ARCHIVE_KEY -in "$RUNNER_TEMP/ramo/dati_rete.tar.enc" | tar -C "$R" -xf -
+          for g in $(python3 -c 'import json,sys; print(*sorted({c["giorno"] for c in json.load(open(sys.argv[1], encoding="utf-8"))["casi"]}))' "$f"); do
+            grep -q "^$g " "$R/statici_rete.txt" || { echo "giorno $g assente nel pacchetto"; exit 1; }
+            while read -r _ s h; do
+              d="$HOME/disd_data/static/$s"
+              if [ -f "$R/statici/$s" ]; then cp "$R/statici/$s" "$d"; elif [ ! -f "$d" ]; then
+                curl -sSfL --connect-timeout 20 --speed-limit 100000 --speed-time 30 --retry 8 --retry-delay 5 --retry-all-errors \
+                  -o "$RUNNER_TEMP/s.enc" "https://github.com/${GITHUB_REPOSITORY}/releases/download/static-gtfs/$s.enc"
+                openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:ARCHIVE_KEY -in "$RUNNER_TEMP/s.enc" -out "$d"
+              fi
+              echo "$h  $d" | sha256sum -c --quiet
+            done < <(grep "^$g " "$R/statici_rete.txt")
+          done
+          { echo "RADICE=$R"; echo "RICHIESTA=$PWD/$f"; echo "NOME=$(basename "$f" .json)"; } >> "$GITHUB_ENV"
+          echo "ingressi verificati"
+      - name: Calcolo dei casi
+        run: |
+          set -euo pipefail
+          O="$RUNNER_TEMP/ris/$NOME"; mkdir -p "$O"; cp "$RICHIESTA" "$O/richiesta.json"; cd "$RADICE"
+          python3 -c '
+          import json, sys
+          for c in json.load(open(sys.argv[1], encoding="utf-8"))["casi"]:
+              print(c["giorno"], c["raggio_m"], c["cambio_treni_s"], *c["ore"])' "$RICHIESTA" > casi.txt
+          while read -r g r t ore; do
+            n="${g}_${r}m_${t}s"; inizio=$(date +%s)
+            if python G_modello_generale/src/rete_base.py --date "$g" --radius "$r" --rail-change "$t" --hours $ore --out "$O/$n" > "$O/$n.log" 2>&1 < /dev/null
+            then e=fatto; else e="NON RIUSCITO (dettagli nel pacchetto cifrato)"; touch "$RUNNER_TEMP/fallito"; fi
+            echo "$n: $e, $(( $(date +%s) - inizio )) s"
+          done < casi.txt
+      - name: Pubblicazione cifrata (release e5-risultati)
+        run: |
+          set -euo pipefail
+          tar -C "$RUNNER_TEMP/ris" -cf "$RUNNER_TEMP/$NOME.tar" "$NOME"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:ARCHIVE_KEY -in "$RUNNER_TEMP/$NOME.tar" -out "$RUNNER_TEMP/$NOME.tar.enc"
+          gh release upload e5-risultati "$RUNNER_TEMP/$NOME.tar.enc" --clobber
+          echo "pubblicato $NOME.tar.enc"
+          [ ! -e "$RUNNER_TEMP/fallito" ]

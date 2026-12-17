@@ -134,14 +134,19 @@ STATIC = Path.home() / 'disd_data' / 'static'
 # day after contains every trip of the previous one (and on 7/12 711 more, 181 of them seen running):
 # it is the one used; D_previsione/src/passaggi_modi.py brings to it the positions with the old ids.
 COTRAL_VERSION = {'20261202': '20261203', '20261204': '20261205', '20261207': '20261208',
-                  '20261209': '20261210', '20261211': '20261212', '20261214': '20261215'}
+                  '20261209': '20261210', '20261211': '20261212', '20261214': '20261215',
+                  '20261216': '20261217'}
 # Cotral railways: collected from 3/12; its calendar covers 2/12 too (321 trips, as on 12/11).
 FERRO_VERSION = {'20261202': '20261203'}
 # Services to leave out although the calendar of the file says they run. 8/12/2026 (Tuesday, public
 # holiday): the Cotral railways file has the holiday services and, with no exception, the weekday ones
 # too (112 runs twice at the same minute). Out: the services that also run on Monday 7/12; what is left
 # is the Sunday timetable plus the evening services of the nights with early closure.
-NOT_RUNNING = {('cotral_rail', '20261208'): {'160_9949', '160_10033', '160_10020', '160_10024'}}
+# 16/12/2026 (night with early closure of the Roma-Viterbo, last trains 19:54 and 20:17): the file has the
+# evening services of those nights (161_10002) and also the normal ones, 20:06-22:20. Out: the normal ones;
+# what is left is the services of Monday 14/12, the same kind of night. To check again on 19 and 21/12.
+NOT_RUNNING = {('cotral_rail', '20261208'): {'160_9949', '160_10033', '160_10020', '160_10024'},
+               ('cotral_rail', '20261216'): {'161_10023', '161_10031'}}
 # Trenitalia: weekly versions of github.com/deryclem/trenitalia-gtfs (CC BY 4.0, converted from the
 # official NeTEx), (first service day, publication date). The version of 14/12 starts on 13/12
 # (winter timetable). Checked on the station boards: departures at the scheduled minute, 2-14/12.
@@ -510,19 +515,51 @@ def footpaths(root: Path, idx, profile: str | None = 'centrale'):
     return foot, anchors, dict(kept)
 
 
-MODE_WALKS = 'E_giornata_reale/results_interruzioni/osm_cammini_modi.parquet'
+WALKS = 'E_giornata_reale/results_interruzioni/osm_cammini_rete.parquet'        # all the stops (osm_rete.py, 17/12/2026)
+MODE_WALKS = 'E_giornata_reale/results_interruzioni/osm_cammini_modi.parquet'    # before 17/12/2026: other operators
+# One interchange of two operators, 490 m apart along the streets: Porta San Paolo (Roma-Lido) and Roma Ostiense. Both
+# are documented station links of the metro stop Piramide. (Cotral stop, code of the Trenitalia station)
+RAIL_NODES = [('cotral_rail:RL_PORTASPAOLO', ':830008406')]
 URBAN_WALKS = 'E_giornata_reale/results_interruzioni/osm_cammini.parquet'
 
 
+def renamed_stations(w, stops):
+    """Walks of the Trenitalia stations whose id changed. The id ends with the station code (830008404)
+    and starts with a prefix that the weekly versions of the timetable change ('other', 'rail'): on
+    13/12/2026 the whole line to Fiumicino, up to 12/12 Lunghezza, Ponte di Nona and Tivoli Terme. A
+    served station without measured walks takes those of the same code (same coordinates, checked on
+    the versions of 30/11, 7/12 and 14/12)."""
+    kind = lambda s: (s.split(':TRENITALIA')[0].split('::')[-1].split(':')[0], s.rsplit(':', 1)[1])
+    train = lambda s: s.startswith('trenitalia:')
+    known = {s for s in {*w.stop_a, *w.stop_b} if train(s)}
+    old = {kind(s): s for s in sorted(known)}
+    new = defaultdict(list)
+    for s in sorted(stops):
+        if train(s) and s not in known and kind(s) in old:
+            new[old[kind(s)]].append(s)
+    if not new:
+        return w
+    rows = [w]
+    for o, names in new.items():
+        for n in names:
+            rows.append(w[(w.stop_a == o) | (w.stop_b == o)].replace({'stop_a': {o: n}, 'stop_b': {o: n}}))
+    return pd.concat(rows, ignore_index=True)
+
+
 def footpaths_multimodal(root: Path, idx, profile: str | None = 'centrale', walks: Path | None = None, radius=400,
-                         urban: bool = True, urban_walks: Path | None = None):
+                         urban: bool = True, rail_change: int = 300):
     """The conditional network of the thesis on all the feeds (594 surface links, 221 station links,
     22 same-ID links) plus the walks that connect Cotral buses, Cotral railways and Trenitalia to the
     rest of the network. Rule of the added links, the one of the app "cosa succede se" (5/12/2026)
     extended to the Cotral buses: two stops of different feeds within `radius` m on foot along the
-    OpenStreetMap streets (src/osm_walks.py), both directions, ceil(d / 1.2) + 90 s as q1.
-    Never between two railway stations: a train-train change stays reserved to the documented links.
-    Two Cotral bus stops get no new link.
+    OpenStreetMap streets, both directions, ceil(d / 1.2) + 90 s as q1. The walks of all the stops are
+    in one file (src/osm_rete.py, 17/12/2026): stations are left by any of their exits. Results made before
+    used osm_cammini.parquet and osm_cammini_modi.parquet (src/osm_walks.py).
+    Since 17/12/2026 also two stops of the same feed: two Cotral bus stops (the two sides of a road, the
+    bays of a terminal: 851 pairs with the same name within 250 m had no link) and two railway stations.
+    A change between two stations takes at least `rail_change` s, the time of a change between two trains
+    at the same station (train_change.py); a train and the bus that replaces it, at the same stop, too.
+    RAIL_NODES are linked whatever the radius.
     urban=True (decided on 16/12/2026) links in the same way also two urban stops, which the
     conditional network almost never connects: without these links 148 of 300 random trips of 2/12
     had no route. urban=False keeps only the links between different feeds.
@@ -534,8 +571,11 @@ def footpaths_multimodal(root: Path, idx, profile: str | None = 'centrale', walk
     _paths(root)
     from composition import MACRO
     foot, anchors, kept = footpaths(root, idx, profile)
-    w = pd.read_parquet(walks or root / MODE_WALKS)
-    w = w[w.osm_m <= radius]
+    w = pd.read_parquet(walks or root / WALKS)
+    w = renamed_stations(w, idx.modes)
+    node = [any(x in (a, b) and (a.endswith(y) or b.endswith(y)) for x, y in RAIL_NODES)
+            for a, b in zip(w.stop_a, w.stop_b)]
+    w = w[(w.osm_m <= radius) | np.array(node, bool)]
     have = {(a, e[0]) for a, v in foot.items() for e in v}
     kept = defaultdict(int, kept)
 
@@ -545,22 +585,19 @@ def footpaths_multimodal(root: Path, idx, profile: str | None = 'centrale', walk
         return [s] if idx.modes.get(s) else []
 
     rail = ('trenitalia', 'cotral_rail')
-    pairs = list(zip(w.stop_a, w.stop_b, w.osm_m))
-    if urban:
-        x = pd.read_parquet(urban_walks or root / URBAN_WALKS)
-        x = x[x.osm_m <= radius]
-        pairs += list(zip('urban:' + x.stop_a, 'urban:' + x.stop_b, x.osm_m))
-    for a, b, dm in pairs:
+    own = [(s, s, 0.) for s in idx.mixed if s.split(':', 1)[0] in rail]      # a station where a replacement bus stops
+    for a, b, dm in [*zip(w.stop_a, w.stop_b, w.osm_m), *own]:
         fa, fb = a.split(':', 1)[0], b.split(':', 1)[0]
-        if (fa == fb and not (urban and fa == 'urban')) or (fa in rail and fb in rail):
+        if fa == fb and not urban:
             continue
+        dt = max(math.ceil(float(dm) / 1.2) + 90, rail_change if fa in rail and fb in rail else 0)
         for x in nodes(a):
             for y in nodes(b):
                 for u, v in ((x, y), (y, x)):
-                    if (u, v) not in have:
+                    if u != v and (u, v) not in have:
                         have.add((u, v))
-                        foot[u].append((v, math.ceil(float(dm) / 1.2) + 90, float(dm), 'candidate', MACRO))
-                        kept['walk_' + (fb if fa == 'urban' else fa if fb == 'urban' else 'cotral_bus_rail')] += 1
+                        foot[u].append((v, dt, float(dm), 'candidate', MACRO))
+                        kept['walk_' + '_'.join(sorted({fa, fb}))] += 1
     return foot, anchors, dict(kept)
 
 

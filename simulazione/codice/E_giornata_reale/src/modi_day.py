@@ -31,7 +31,19 @@ import pandas as pd
 
 import real_day as rd
 
-LOCAL_TRAINS = {'0083_BUS', '0083_REG', '0083_RV', '0083_SFM', '0083_MET'}
+LOCAL_TRAINS = {'BUS', 'REG', 'RV', 'SFM', 'MET'}
+LONG_TRAINS = {'IC', 'ICN', 'FR', 'FA', 'FB', 'EC', 'EN', 'EXP', 'FL'}
+
+
+def local_train(name):
+    """Is this Trenitalia service a local one? The name is '0083_REG' in the timetables up to 12/12/2026 and
+    'REG' in the winter one: with the old names only, every train of 13/12 and later was left out without
+    a word (found on 17/12/2026). A name never seen stops the run."""
+    k = str(name).removeprefix('0083_')
+    if k not in LOCAL_TRAINS | LONG_TRAINS:
+        raise ValueError(f'unknown Trenitalia service: {name}')
+    return k in LOCAL_TRAINS
+
 MODI = ('bus', 'metro', 'ferrovie_cotral', 'treni', 'bus_cotral')       # 'bus': the RSM episodes of E5
 NAMES = {'metro': 'metro', 'ferrovie Cotral': 'ferrovie_cotral', 'treni': 'treni', 'bus Cotral': 'bus_cotral'}
 BIG = 10 ** 9
@@ -43,7 +55,7 @@ def network(root, urban_zip, date):
     from network import Network
     net, seqmap = rd.scheduled_multimodal(root, urban_zip, date)
     r = pd.read_csv(zipfile.ZipFile(rd.feed_files(date)['trenitalia']).open('routes.txt'), dtype=str)
-    out = set('trenitalia:' + r.route_id[~r.route_short_name.isin(LOCAL_TRAINS)])
+    out = set('trenitalia:' + r.route_id[~r.route_short_name.map(local_train)])
     n = Network()
     n.stops = net.stops
     for t in net.trips:
@@ -55,6 +67,9 @@ def network(root, urban_zip, date):
         for p, c in enumerate(t.stops[:-1]):
             if c.pickup == 0:
                 n.boardings[c.stop].append((i, p, c.dep))
+    for f in ('urban', 'cotral_bus', 'cotral_rail', 'trenitalia'):
+        if not any(t.route_id.startswith(f + ':') for t in n.trips):
+            raise ValueError(f'no run of {f} on {date}: the timetable was not read correctly')
     n.stats = dict(net.stats, trips=len(n.trips), long_distance_left_out=len(net.trips) - len(n.trips))
     return n, seqmap
 

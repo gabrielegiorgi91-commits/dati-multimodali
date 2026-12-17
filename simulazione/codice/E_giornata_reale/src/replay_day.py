@@ -38,6 +38,7 @@ import sys
 import time
 from bisect import bisect_left
 from collections import OrderedDict, defaultdict
+from functools import partial
 from pathlib import Path
 
 import pandas as pd
@@ -105,7 +106,7 @@ def execute(ex, router_at, o, d, t0, replan, settings, max_travel):
         p = r.route_many(where, now, [d], lag, initial_phase=phase)[d]
         return p if p['status'] == 'found' else None
 
-    where, now, phase, lag, boards, replans = o, t0, FRESH, False, 0, 0
+    where, now, phase, lag, boards, replans, wait = o, t0, FRESH, False, 0, 0, buf
     p = plan(where, now, phase, lag, K)
     if p is None:
         return dict(status='no_plan')
@@ -116,16 +117,18 @@ def execute(ex, router_at, o, d, t0, replan, settings, max_travel):
         l = legs.pop(0)
         if l['type'] == 'walk':
             now += l['arrival'] - l['departure']
-            phase, lag = l['phase_after'], True
+            phase, lag, wait = l['phase_after'], True, buf
         else:
-            r = ex.ride(l['route_id'], where, l['to'], now + (buf if lag else 0), t0 + max_travel)
+            r = ex.ride(l['route_id'], where, l['to'], now + (wait if lag else 0), t0 + max_travel)
             if r is None:
                 return dict(status='line_not_available', promised=promised, failed_route=l['route_id'])
             dep, now, tid = r
             boards += 1
             rides.append(dict(route=l['route_id'], planned_trip=l['trip_id'], trip=tid, planned_dep=l['departure'],
                               dep=dep, arr=now))
-            phase, lag = router_at(now).after_ride(l['mode']), True
+            r = router_at(now)
+            phase, lag = r.after_ride(l['mode']), True
+            wait = r.lag(phase) if hasattr(r, 'lag') else buf      # longer between two trains (train_change.py)
         where = l['to']
         if now > t0 + max_travel:
             return dict(status='too_long', promised=promised)
@@ -156,6 +159,7 @@ def main(argv=None):
                          'oracle arrives within the thesis horizon (settings, 5400 s): a planner whose view '
                          'predicts a little more than that must still be able to recommend something.')
     ap.add_argument('--multimodal', action='store_true')
+    ap.add_argument('--rail-change', type=int, default=300, help='--multimodal: seconds to change from a train to another')
     ap.add_argument('--d-results', type=Path, help='D_previsione folder of the day (default: D_previsione/results)')
     ap.add_argument('--bbox', type=float, nargs=4, default=BBOX, metavar=('LON0', 'LAT0', 'LON1', 'LAT1'))
     ap.add_argument('--count-only', action='store_true',
@@ -166,6 +170,7 @@ def main(argv=None):
     rd._paths(root)
     from mode_network import ModeIndex
     from rail_guard import RailGuardRouter
+    from train_change import TrainChangeRouter
     cfg = json.loads((root / 'C1_perturbazioni/docs/scenarios.json').read_text())
     settings = cfg['settings']
     t_start = time.time()
@@ -179,7 +184,8 @@ def main(argv=None):
     else:
         sched, seqmap = rd.scheduled(root, zpath, a.date)
     idx = ModeIndex(sched)
-    foot, anchors, kept = (rd.footpaths_multimodal if a.multimodal else rd.footpaths)(root, idx, a.time_profile)
+    foot, anchors, kept = (rd.footpaths_multimodal(root, idx, a.time_profile, rail_change=a.rail_change) if a.multimodal
+                           else rd.footpaths(root, idx, a.time_profile))
     pfile = (a.d_results or root / 'D_previsione/results') / 'observed_passages.parquet'
     obs, obs_audit = rd.observations(pd.read_parquet(pfile), a.date, seqmap)
     rail, window = None, (a.from_h * 3600, 24 * 3600)
@@ -199,7 +205,8 @@ def main(argv=None):
         return p
 
     def router(n):
-        return RailGuardRouter(n, surface_anchors=anchors, policy='exploratory', max_boardings=settings['max_boardings'],
+        make = partial(TrainChangeRouter, rail_change=a.rail_change) if a.multimodal else RailGuardRouter
+        return make(n, surface_anchors=anchors, policy='exploratory', max_boardings=settings['max_boardings'],
                                horizon_sec=a.plan_horizon, buffer_sec=settings['buffer_sec'],
                                max_edge_m=settings['max_edge_m'])
 
