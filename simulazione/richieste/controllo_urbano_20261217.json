@@ -1,0 +1,13 @@
+{
+ "descrizione": "Controllo di non regressione: primi 40 viaggiatori del seme 101 di mc_cap10_20261202_v4, sola rete urbana, con il codice del 17/12. Gli arrivi devono essere identici.",
+ "giorni": [
+  "20261202"
+ ],
+ "viaggiatori": 40,
+ "fette": 4,
+ "semi": [
+  101
+ ],
+ "cartella_d": "results_corretto_20261202",
+ "dalle_ore": 10.75
+}
