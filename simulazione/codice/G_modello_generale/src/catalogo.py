@@ -30,7 +30,8 @@ from rete_base import matrix
 KINDS = ('stazione', 'tratta', 'strada', 'corsa', 'fermata', 'salto')
 TRAINS = (('urban', 'metro'), ('cotral_rail', 'rail'), ('trenitalia', 'rail'))
 DRAWS = dict(corsa=150, fermata=150, salto=150)
-ROWS = ['colpite_da', 'perse_da', 'peggiorate_da', 'secondi_da', 'colpite_verso', 'perse_verso', 'peggiorate_verso', 'secondi_verso']
+ROWS = ['colpite_da', 'isolate_da', 'peggiorate_da', 'secondi_da', 'colpite_verso', 'isolate_verso', 'peggiorate_verso', 'secondi_verso',
+        'danneggiate_brevi_da', 'danneggiate_brevi_verso']
 
 
 def catalogue(net, t0, t1, seed=17, draws=DRAWS):

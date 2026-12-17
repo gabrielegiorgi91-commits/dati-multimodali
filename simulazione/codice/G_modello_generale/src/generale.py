@@ -9,6 +9,10 @@ Network   every operator in one timetable network: RSM buses, trams and metro, C
 Zones     hexagons 1 km wide over the served stops of the Rome area, every operator included. Leaving a
           zone = being at any of its stops at the departure time (access not counted); reaching it = the
           earliest arrival at any of its stops. At most 4 boardings and 90 minutes, as in the thesis.
+          With an interruption the same pairs are followed for 3 hours (AFTER), so that a trip that goes from 88 to
+          91 minutes is 3 minutes late and not lost. A pair is `peggiorate` when it arrives more than 5 minutes later,
+          `isolate` when it does not arrive in 3 hours, `danneggiate` in either case; `oltre` counts the arrivals
+          after 90 minutes or never. Trips of up to 45 minutes (SHORT) are also counted apart (`brevi`).
           All pairs of zones weigh the same: there is no demand data, so pairs are not passengers.
 Interruption (known in advance, the best that rerouting can do)
   stazione  station of metro or railway closed, every platform with that name and operator: the trains
@@ -52,6 +56,8 @@ from train_change import RAIL_CHANGE, TrainChangeRouter  # noqa: E402
 
 CLOSED = rd.CLOSED
 HORIZON, BOARDINGS, BUFFER, MAX_EDGE = 5400, 4, 45, 900      # settings of the thesis (C1 scenarios.json)
+AFTER = 10800                  # how long a trip is followed when something is interrupted
+SHORT = 2700                   # a short trip, without interruptions
 WIDTH = 1000.0                 # zone width, m
 WORSE = 300                    # a pair is worse when it takes more than 5 more minutes
 SAME_PLACE = 150               # m between two names of the same place
@@ -70,8 +76,8 @@ class Router(TrainChangeRouter):
         return label
 
 
-def router(net, anchors, rail_change=RAIL_CHANGE, cls=Router):
-    return cls(net, surface_anchors=anchors, policy='exploratory', max_boardings=BOARDINGS, horizon_sec=HORIZON,
+def router(net, anchors, rail_change=RAIL_CHANGE, cls=Router, horizon=HORIZON):
+    return cls(net, surface_anchors=anchors, policy='exploratory', max_boardings=BOARDINGS, horizon_sec=horizon,
                buffer_sec=BUFFER, max_edge_m=MAX_EDGE, rail_change=rail_change)
 
 
@@ -288,12 +294,16 @@ class Net:
         hit[B['pair'][bad]] = True
         hit = hit.reshape(self.Z, self.Z)
         np.fill_diagonal(hit, False)
-        rt, A = router(net, self.anchors, self.rail_change), B['arr'].copy()
+        rt, long, A = (*(router(net, self.anchors, self.rail_change, horizon=h) for h in (HORIZON, AFTER)), B['arr'].copy())
         todo = np.where(hit.any(axis=1))[0]
         lost_lines, new_lines, on_foot = Counter(), Counter(), 0
         runs = B['rides'][:, 0]
         for i in todo:
-            a, lab = self.search(rt, int(i), t)
+            # same arrivals within 90 minutes; the longer search costs more: only when someone needs it, or very likely will
+            near = (B['arr'][i][hit[i]] - t).max() > HORIZON - 900
+            a, lab = self.search(long if near else rt, int(i), t)
+            if not near and (a[hit[i]] < 0).any():
+                a, lab = self.search(long, int(i), t)
             A[i] = a
             for j in np.where(hit[i])[0]:
                 p = i * self.Z + j
@@ -312,23 +322,31 @@ class Net:
         ok = B['arr'] >= 0
         late = np.where(ok & (A >= 0), A - B['arr'], 0)
         lost, worse = ok & (A < 0), late > WORSE
+        harm = lost | worse
         reach = hit & (A >= 0)
         m = late[reach] / 60
+        short = ok & (B['arr'] - t <= SHORT)
+        np.fill_diagonal(short, False)
+        ms = late[reach & short] / 60
         row = dict(id=case['id'], partenza=t, coppie=int(ok.sum() - self.Z), corse=len(hits), zone_ricalcolate=len(todo),
-                   colpite=int(hit.sum()), perse=int(lost.sum()), peggiorate=int(worse.sum()),
+                   colpite=int(hit.sum()), danneggiate=int(harm.sum()), isolate=int(lost.sum()), peggiorate=int(worse.sum()),
+                   oltre=int((ok & ((A < 0) | (A - t > HORIZON))).sum()),
+                   coppie_brevi=int(short.sum()), colpite_brevi=int((hit & short).sum()), danneggiate_brevi=int((harm & short).sum()),
+                   isolate_brevi=int((lost & short).sum()), minuti_medi_brevi=round(float(ms.mean()), 2) if len(ms) else None,
                    minuti_medi=round(float(m.mean()), 2) if len(m) else None,
                    minuti_mediana=round(float(np.median(m)), 2) if len(m) else None,
                    minuti_p90=round(float(np.quantile(m, .9)), 2) if len(m) else None,
                    minuti_totali=round(float(m.sum()), 1), a_piedi=int(on_foot),
                    linee_perse=lost_lines.most_common(12), linee_usate=new_lines.most_common(20),
-                   anticipi=int((ok & (A >= 0) & (A < B['arr'])).sum() + (~ok & (A >= 0)).sum()),
+                   anticipi=int((ok & (A >= 0) & (A < B['arr'])).sum() + (~ok & (A >= 0) & (A - t <= HORIZON)).sum()),
                    controllate=int(min(check, self.Z - len(todo))), diverse=wrong)
         # travel time without interruptions of the pairs hit: what the minutes are to be compared with
         dur = (B['arr'] - t)[hit] / 60
         row['durata_prima'] = round(float(dur.mean()), 2) if len(dur) else None
         row['secondi'] = round(time.time() - start, 1)
         zones = np.stack([hit.sum(1), lost.sum(1), worse.sum(1), np.where(reach, late, 0).sum(1),
-                          hit.sum(0), lost.sum(0), worse.sum(0), np.where(reach, late, 0).sum(0)]).astype(np.int32)
+                          hit.sum(0), lost.sum(0), worse.sum(0), np.where(reach, late, 0).sum(0),
+                          (harm & short).sum(1), (harm & short).sum(0)]).astype(np.int32)
         return row, zones
 
     # ------------------------------------------------------------------ what can be interrupted
