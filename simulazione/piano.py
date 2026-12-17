@@ -15,6 +15,7 @@ Campi della richiesta (vedi simulazione/README.md):
                 predefinita "results_giorni/{giorno}"
   dalle_ore     ora da cui partono gli episodi (predefinita 5)
   limita_episodi  facoltativo: solo i primi N episodi (prove)
+  episodi       facoltativo: tutti, non_smentiti (predefinito a Roma) o confermati, secondo il giudizio del GPS
   multimodale   facoltativo (dal 16/12/2026): true = rete con metro, Cotral e treni regionali (--multimodal)
   modi          con multimodale: {giorno: [modi]}, interruzioni incontrate dai viaggiatori (bus, metro,
                 ferrovie_cotral, treni, bus_cotral); predefinito bus per ogni giorno
@@ -31,6 +32,7 @@ from pathlib import Path
 MAX_LAVORI = 256          # limite di GitHub per una matrice
 GIORNO = re.compile(r'^\d{8}$')
 CITTA = ('roma', 'helsinki', 'napoli')
+EPISODI = ('tutti', 'non_smentiti', 'confermati')
 MODI = ('bus', 'metro', 'ferrovie_cotral', 'treni', 'bus_cotral')
 
 
@@ -68,6 +70,8 @@ def leggi(path):
         errori.append('modi ed e4 richiedono "multimodale": true')
     if r.get('multimodale') and r['citta'] != 'roma':
         errori.append('multimodale: solo Roma')
+    if r.get('episodi') and r['episodi'] not in EPISODI:
+        errori.append(f'episodi: uno fra {", ".join(EPISODI)}')
     if 'e4' in r and not (GIORNO.match(str(r['e4'].get('giorno'))) and isinstance(r['e4'].get('richieste'), int)):
         errori.append('e4: giorno AAAAMMGG e richieste intero')
     if not errori and len(matrice(r)) > MAX_LAVORI:

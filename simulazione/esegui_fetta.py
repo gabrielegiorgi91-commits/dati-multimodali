@@ -29,6 +29,8 @@ def main():
         cmd += ['--multimodal', '--modo', modo]
     if r.get('durate_da'):
         cmd += ['--durations-from', *[str(radice / cartella_d(r, g)) for g in r['durate_da']]]
+    if r.get('episodi'):
+        cmd += ['--episodi', r['episodi']]
     if r.get('limita_episodi'):
         cmd += ['--limit-episodes', str(r['limita_episodi'])]
     if modo.startswith('e4_'):
