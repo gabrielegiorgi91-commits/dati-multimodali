@@ -1,0 +1,14 @@
+{
+ "descrizione": "Controllo di non regressione, ripetuto dopo le modifiche al cambio fra treni e ai cammini (rete solo urbana): stessi episodi di mc_cap10_20261202_v4, 40 viaggiatori del seme 101. Gli arrivi devono essere identici, viaggiatore per viaggiatore.",
+ "giorni": [
+  "20261202"
+ ],
+ "viaggiatori": 40,
+ "fette": 4,
+ "semi": [
+  101
+ ],
+ "cartella_d": "results_corretto_20261202",
+ "dalle_ore": 10.75,
+ "episodi": "tutti"
+}
