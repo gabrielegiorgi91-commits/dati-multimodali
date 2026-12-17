@@ -1,0 +1,38 @@
+{
+ "descrizione": "Rete generale senza interruzioni nei tre giorni tipo: martedì 15/12, sabato 12/12 e domenica 13/12/2026, partenze alle 8, 13, 18 e 22",
+ "casi": [
+  {
+   "giorno": "20261215",
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "ore": [
+    8,
+    13,
+    18,
+    22
+   ]
+  },
+  {
+   "giorno": "20261212",
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "ore": [
+    8,
+    13,
+    18,
+    22
+   ]
+  },
+  {
+   "giorno": "20261213",
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "ore": [
+    8,
+    13,
+    18,
+    22
+   ]
+  }
+ ]
+}
