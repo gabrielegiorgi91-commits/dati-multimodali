@@ -76,6 +76,7 @@ def main(argv=None):
     ap.add_argument('--date', required=True)
     ap.add_argument('--radius', type=int, default=400)
     ap.add_argument('--rail-change', type=int, default=300, help='seconds to change from a train to another (assumption)')
+    ap.add_argument('--station-profile', choices=('veloce', 'centrale', 'lento'), default='centrale', help='times inside the stations (B3_percorsi)')
     ap.add_argument('--hours', type=float, nargs='+', default=[8.0])
     ap.add_argument('--workers', type=int, default=os.cpu_count())
     ap.add_argument('--out', type=Path, required=True)
@@ -84,8 +85,8 @@ def main(argv=None):
         ap.error('--radius: the walks are measured up to 800 m')
     a.out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
-    net = Net.load(a.date, radius=a.radius, rail_change=a.rail_change)
-    rep = dict(giorno=a.date, raggio_m=a.radius, cambio_treni_s=a.rail_change, larghezza_zona_m=WIDTH, orizzonte_s=HORIZON, salite_massime=BOARDINGS,
+    net = Net.load(a.date, radius=a.radius, rail_change=a.rail_change, profile=a.station_profile)
+    rep = dict(giorno=a.date, raggio_m=a.radius, cambio_treni_s=a.rail_change, profilo_stazioni=a.station_profile, larghezza_zona_m=WIDTH, orizzonte_s=HORIZON, salite_massime=BOARDINGS,
                rete=size(net), secondi_rete=round(time.time() - t0, 1), partenze=[])
     tables, arrays = [], {}
     for h in a.hours:

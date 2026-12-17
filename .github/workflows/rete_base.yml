@@ -65,10 +65,10 @@ jobs:
           python3 -c '
           import json, sys
           for c in json.load(open(sys.argv[1], encoding="utf-8"))["casi"]:
-              print(c["giorno"], c["raggio_m"], c["cambio_treni_s"], *c["ore"])' "$RICHIESTA" > casi.txt
-          while read -r g r t ore; do
-            n="${g}_${r}m_${t}s"; inizio=$(date +%s)
-            if python G_modello_generale/src/rete_base.py --date "$g" --radius "$r" --rail-change "$t" --hours $ore --out "$O/$n" > "$O/$n.log" 2>&1 < /dev/null
+              print(c["giorno"], c["raggio_m"], c["cambio_treni_s"], c.get("stazioni", "centrale"), *c["ore"])' "$RICHIESTA" > casi.txt
+          while read -r g r t p ore; do
+            n="${g}_${r}m_${t}s"; [ "$p" = centrale ] || n="${n}_$p"; inizio=$(date +%s)
+            if python G_modello_generale/src/rete_base.py --date "$g" --radius "$r" --rail-change "$t" --station-profile "$p" --hours $ore --out "$O/$n" > "$O/$n.log" 2>&1 < /dev/null
             then e=fatto; else e="NON RIUSCITO (dettagli nel pacchetto cifrato)"; touch "$RUNNER_TEMP/fallito"; fi
             echo "$n: $e, $(( $(date +%s) - inizio )) s"
           done < casi.txt

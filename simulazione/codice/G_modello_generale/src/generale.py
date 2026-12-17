@@ -142,14 +142,15 @@ class Net:
         self.before = {}
 
     @classmethod
-    def load(cls, date, root=ROOT, static=rd.STATIC, radius=400, rail_change=RAIL_CHANGE):
+    def load(cls, date, root=ROOT, static=rd.STATIC, radius=400, rail_change=RAIL_CHANGE, profile='centrale'):
+        """profile: times inside the stations, 'veloce', 'centrale' or 'lento' (B3_percorsi: modelled, not measured)."""
         import zipfile
         import pandas as pd
         urban = static / f'rsm_static_gtfs_{date}.zip'
         net, _ = md.network(root, urban, date)
         place_stations(net, root / STATIONS)
         idx = ModeIndex(net)
-        foot, anchors, kept = rd.footpaths_multimodal(root, idx, radius=radius, rail_change=rail_change)
+        foot, anchors, kept = rd.footpaths_multimodal(root, idx, profile, radius=radius, rail_change=rail_change)
         names = {}
         for f, p in {'urban': urban, **rd.feed_files(date, static)}.items():
             r = pd.read_csv(zipfile.ZipFile(p).open('routes.txt'), dtype=str)
