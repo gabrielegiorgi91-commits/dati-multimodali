@@ -1,0 +1,61 @@
+{
+ "descrizione": "Rete generale senza interruzioni, martedì 15/12/2026, partenza alle 8: sensibilità al limite a piedi e al tempo di cambio fra treni",
+ "casi": [
+  {
+   "giorno": "20261215",
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "ore": [
+    8
+   ]
+  },
+  {
+   "giorno": "20261215",
+   "raggio_m": 300,
+   "cambio_treni_s": 300,
+   "ore": [
+    8
+   ]
+  },
+  {
+   "giorno": "20261215",
+   "raggio_m": 500,
+   "cambio_treni_s": 300,
+   "ore": [
+    8
+   ]
+  },
+  {
+   "giorno": "20261215",
+   "raggio_m": 600,
+   "cambio_treni_s": 300,
+   "ore": [
+    8
+   ]
+  },
+  {
+   "giorno": "20261215",
+   "raggio_m": 800,
+   "cambio_treni_s": 300,
+   "ore": [
+    8
+   ]
+  },
+  {
+   "giorno": "20261215",
+   "raggio_m": 400,
+   "cambio_treni_s": 180,
+   "ore": [
+    8
+   ]
+  },
+  {
+   "giorno": "20261215",
+   "raggio_m": 400,
+   "cambio_treni_s": 600,
+   "ore": [
+    8
+   ]
+  }
+ ]
+}
