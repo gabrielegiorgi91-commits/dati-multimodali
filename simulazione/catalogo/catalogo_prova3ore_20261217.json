@@ -1,0 +1,8 @@
+{
+ "descrizione": "Prova piccola della misura corretta: chi supera i 90 minuti si segue fino a 3 ore; stessi casi e stesso giorno del catalogo del 17/12, per il confronto",
+ "prove": [
+  {"nome": "feriale_8_120min", "giorno": "20261215", "ora": 8, "minuti": 120, "raggio_m": 400, "cambio_treni_s": 300, "controlli": 12, "macchine": 2,
+   "campione": "stazione=8,tratta=8,strada=24,corsa=6,fermata=5,salto=5",
+   "includi": ["tratta|urban|metro|BARBERINI|SPAGNA", "tratta|urban|metro|CIRCOMASSIMO|COLOSSEO", "stazione|urban|metro|TERMINI", "stazione|urban|metro|FLAMINIO", "stazione|trenitalia|rail|ROMATERMINI", "strada|11,-7", "strada|-6,0"]}
+ ]
+}
