@@ -202,13 +202,13 @@ class Executor:
             j = next((j for j in range(pos + 1, len(tr.stops)) if tr.stops[j].stop == a), None)
             if j is None:
                 if self.broken_before(tr, a):             # its run ends before the closed section (multimodal)
-                    return dict(kind='no_reach', at=dep, stop=b, skipped=a)
+                    return dict(kind='no_reach', at=dep, stop=b, skipped=a, trip=tr.trip_id)
                 continue                                  # this vehicle does not go to a
             if known and (self.known_closed(tr, pos, known) or self.known_closed(tr, j, known)):
                 continue                                  # known not to serve b or a: wait for the next
             cb = tr.stops[pos]
             if cb.pickup == CLOSED:
-                return dict(kind='skip_board', at=dep, stop=b)
+                return dict(kind='skip_board', at=dep, stop=b, trip=tr.trip_id)
             if cb.pickup != 0:
                 continue
             ca = tr.stops[j]
@@ -229,7 +229,7 @@ class Executor:
                 if m is not None and tr.stops[m].arr > dep:
                     return dict(kind='ride', dep=dep, arr=tr.stops[m].arr, stop=tr.stops[m].stop, trip=tr.trip_id,
                                 skipped=a, skipped_at=tr.stops[m].arr)
-                return dict(kind='no_reach', at=dep, stop=b, skipped=a)
+                return dict(kind='no_reach', at=dep, stop=b, skipped=a, trip=tr.trip_id)
         return None
 
 
@@ -1289,9 +1289,9 @@ def main(argv=None):
 
     cache = OrderedDict()
 
-    def view(policy, now, revealed, v=V0):
+    def view(policy, now, revealed, v=V0, gone=frozenset()):
         k = int(now // 60 * 60)
-        key = (policy, k, tuple(sorted(revealed)), round(v, 1))
+        key = (policy, k, tuple(sorted(revealed)), round(v, 1), gone)
         if key in cache:
             cache.move_to_end(key)
             return cache[key]
@@ -1300,6 +1300,8 @@ def main(argv=None):
             # the belief of the policy (median, or reopened now), not 'forever'
             known = {(r, s) for r, _, ss, _, _ in known_closures(ep, k) for s in ss}
             revealed = [x for x in revealed if (x[0], x[1]) not in known]
+        if MM and policy not in ('solo_orario', 'gps'):
+            revealed = md.believed(revealed, modes.closures, k, policy == 'gps_fermate_fine')
         rules = [(r, None, frozenset([s]), t, BIG) for r, s, t in revealed]
         drop = frozenset()
         if policy == 'gps_avviso_linea':
@@ -1318,7 +1320,7 @@ def main(argv=None):
         base = (timetable if policy == 'solo_orario' else feed).view(k, after=a.plan_horizon + 1800)
         if MM and policy not in ('solo_orario', 'gps'):      # closures of metro and railways, as published by k
             base = rd.interrupt(base, modes.ideal if policy == 'gps_fermate_fine' else modes.notices, seqmap, known_at=k)
-        closed = close(base, rules, dirmap, drop)
+        closed = close(md.without(base, gone) if gone else base, rules, dirmap, drop)
         r = router(proj(closed, foot_at(v)))
         r.n_dropped = len(drop)
         r.known_calls = closed.closed_calls               # what this view knows closed (for boarding)
@@ -1331,6 +1333,7 @@ def main(argv=None):
         where, now, phase, lag, boards, revealed = o, t0, FRESH, False, 0, []
         events, replans, fallbacks, decisions, trail = [], 0, 0, [], []
         seen = set()                                     # multimodal: closures of stations seen in person
+        gone = frozenset()                               # multimodal: runs of one-run lines that went by without the traveller
 
         def told():
             if not MM or policy in ('solo_orario', 'gps'):
@@ -1347,7 +1350,7 @@ def main(argv=None):
             nonlocal fallbacks, known_now
             base = 'solo_orario' if policy == 'solo_orario' else 'gps'
             for pol, rev in ((policy, revealed), (base, [])):
-                r = view(pol, now, rev, v)
+                r = view(pol, now, rev, v, gone)
                 r.K = max(0, K - boards)
                 p = r.route_many(where, now, [d], lag, initial_phase=phase)[d]
                 if p['status'] == 'found':
@@ -1363,7 +1366,7 @@ def main(argv=None):
         skip_here = None
 
         def route_at(pol, t, rev):
-            r = view(pol, now, rev, v)                   # information of now, departure at t
+            r = view(pol, now, rev, v, gone)             # information of now, departure at t
             r.K = max(0, K - boards)
             q = r.route_many(where, t, [d], lag and t == now, initial_phase=phase)[d]   # waiting keeps the phase
             return q['arrival_sec'] if q['status'] == 'found' else math.inf
@@ -1379,7 +1382,7 @@ def main(argv=None):
             active = [(ei, rt, s, t0) for ei, rt, _, s, t0, _, act in known_closures_detail(ep, k) if act]
             if not active:
                 return None
-            ro = view('gps_fermate_riaperta', now, revealed, v)
+            ro = view('gps_fermate_riaperta', now, revealed, v, gone)
             ro.K = max(0, K - boards)
             o = ro.route_many(where, now, [d], lag, initial_phase=phase)[d]
             a_det0 = p['arrival_sec'] if p is not None else math.inf
@@ -1436,6 +1439,8 @@ def main(argv=None):
             return dict(arrival_sec=None, legs=[dict(type='wait', until=w)])
 
         p = decide()
+        if p is None and MM:                             # sparse lines: wait and look again (md.RETRY)
+            p = dict(arrival_sec=None, legs=[dict(type='wait', until=now + md.RETRY)])
         if p is None:
             return dict(status='no_plan')
         promised, legs = p['arrival_sec'], list(p['legs'])
@@ -1459,6 +1464,21 @@ def main(argv=None):
                 # a vehicle just seen not stopping here is not the one to wait for again (+1 s)
                 res = ex.ride(l['route_id'], where, l['to'], now + (buf if lag else 0) + (skip_here == (l['route_id'], where, now)),
                               t0 + 3 * 3600, dest=d, known=known_now, **(dict(told=told()) if MM else {}))
+                if res is None and MM:                    # it does not come: the traveller gives it up and looks again
+                    t_ = max(now, l['departure']) + md.RETRY
+                    trail.append(('wait', l['route_id'], where, where, now, t_))
+                    now, lag, phase = t_, False, FRESH
+                    events.append(('non_passa', l['route_id'], where, now))
+                    if md.one_run(l['route_id']):
+                        gone |= {md.run_of(l['trip_id'])}
+                    elif not any(x[:2] == (l['route_id'], idx.original.get(where, where)) for x in revealed):
+                        revealed.append((l['route_id'], idx.original.get(where, where), now))
+                    q = decide() if now <= t0 + 3 * 3600 else None
+                    legs = list(q['legs']) if q is not None else [dict(type='wait', until=now + md.RETRY)]
+                    replans += q is not None
+                    if now > t0 + 3 * 3600:
+                        return dict(status='too_long', events=events, decisions=decisions, trail=trail, thresholds=thr)
+                    continue
                 if res is None:
                     return dict(status='line_not_available', events=events, decisions=decisions, trail=trail, thresholds=thr)
                 seen_at_stop = res['kind'] in ('skip_board', 'no_reach', 'sospesa')
@@ -1486,6 +1506,7 @@ def main(argv=None):
                     lag, forced = False, True
                 elif seen_at_stop and single:
                     now = res['at'] + 1
+                    gone |= {md.run_of(res['trip'])}     # that run is gone: the next plan must not offer it again
                     events.append(('non_ferma' if res['kind'] == 'skip_board' else 'non_arriva', l['route_id'],
                                    where if res['kind'] == 'skip_board' else res['skipped'], now))
                     lag, forced = False, True
@@ -1508,12 +1529,16 @@ def main(argv=None):
                         # vehicle, so no transfer buffer at this stop (with it the vehicle is lost
                         # and, on a sparse line, no plan remains within the horizon)
                         forced, lag = True, False
+                        if MM:
+                            phase = FRESH                 # put off at a platform: the next train of the line is boarded there
             if now > t0 + 3 * 3600:
                 return dict(status='too_long', events=events, decisions=decisions, trail=trail, thresholds=thr)
             if where != d and (forced or policy != 'solo_orario'):
                 q = decide()
                 if q is not None:
                     legs, replans = list(q['legs']), replans + 1
+                elif forced and MM and (l['type'] != 'ride' or res['kind'] == 'ride' or md.one_run(l['route_id'])):
+                    legs = [dict(type='wait', until=now + md.RETRY)]     # nothing within the horizon: look again later
                 elif forced and l['type'] == 'ride' and res['kind'] in ('skip_board', 'no_reach', 'sospesa'):
                     legs.insert(0, l)                    # nothing better: keep waiting for the line
                 elif forced:

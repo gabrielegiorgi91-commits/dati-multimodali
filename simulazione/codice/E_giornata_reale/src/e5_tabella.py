@@ -23,6 +23,10 @@ L = pd.DataFrame({p: (ok[p] - ok.oracolo) / 60 for p in P}); L['episode'] = ok.e
 print(f'comuni {len(ok)}, episodi {ok.episode.nunique()}')
 for p in P:
     print(f'| {p} | {L[p].mean():.2f} | {L[p].median():.2f} | {(ok[p] == ok.oracolo).mean():.0%} |')
+if len(ok) < len(d):                         # chi non arriva non sparisce: conta come arrivato tre ore dopo la partenza
+    tetto = d.depart + 3 * 3600
+    print(f'tutti i {len(d)}, con tetto a 3 ore per chi non arriva:', ' | '.join(
+        f"{p} {((d[p].where(d[p + '_status'] == 'arrived', tetto) - d.oracolo) / 60).mean():.2f}" for p in P))
 rng = np.random.default_rng(0); ep = L.episode.unique(); grp = {e: L[L.episode == e] for e in ep}
 def ci(a, b):
     v = []

@@ -39,6 +39,9 @@ def main():
     t = time.time()
     with open(uscita / 'log.txt', 'w', encoding='utf-8') as out, open(uscita / 'err.txt', 'w', encoding='utf-8') as err:
         rc = subprocess.run(cmd, cwd=radice / 'E_giornata_reale', stdout=out, stderr=err, env=env).returncode
+    if rc and f'no interruption of {modo}' in (uscita / 'err.txt').read_text(encoding='utf-8'):
+        (uscita / 'vuoto.txt').write_text('nessuna interruzione di questo modo nel giorno\n', encoding='utf-8')
+        rc = 0                                        # non è un guasto: quel giorno non c'è niente da simulare
     print(f'giorno {giorno} {modo} seme {seme} fetta {k}/{r["fette"]}: {"riuscita" if rc == 0 else f"ERRORE (codice {rc})"} '
           f'in {time.time() - t:.0f} s')
     sys.exit(rc)

@@ -57,6 +57,9 @@ def un_modo(r, modo, src, py, n, fette, uscita):
                     for f in d.iterdir():
                         nome = f.name if f.name not in ('log.txt', 'err.txt') else f'{f.stem}_fetta{k}di{n}.txt'
                         shutil.copy2(f, dest / nome)
+            if all((fette / f'{g}_{s}_{k}_{modo}' / 'vuoto.txt').exists() for k in range(1, n + 1)):
+                print(f'giorno {g} {modo} seme {s}: nessuna interruzione')
+                continue
             with open(dest / 'unione.txt', 'w', encoding='utf-8') as out:
                 rc = subprocess.run(py + [str(src / 'unisci_fette.py'), str(dest), '--seed', str(s), '--modo', modo],
                                     stdout=out, stderr=subprocess.STDOUT).returncode
@@ -71,7 +74,7 @@ def un_modo(r, modo, src, py, n, fette, uscita):
             else:
                 falliti.append(f'{g} {modo} seme {s}')
             print(f'giorno {g} {modo} seme {s}: {"unito" if rc == 0 else "NON unito (vedi " + g + "/seme_" + str(s) + "/unione.txt)"}')
-        if len(csv_semi) == len(r['semi']):
+        if csv_semi and len(csv_semi) == len(r['semi']):
             tutti = uscita / g / 'mc_requests_tutti_i_semi.csv'
             pd.concat([pd.read_csv(c) for c in csv_semi], ignore_index=True).to_csv(tutti, index=False)
             with open(uscita / g / 'tabella.txt', 'w', encoding='utf-8') as out:

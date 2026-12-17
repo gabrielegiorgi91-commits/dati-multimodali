@@ -13,6 +13,12 @@ Line      'the first vehicle of the line that goes to a': for Cotral buses (one 
 Closures  who reaches a station closed by a published closure sees it at once (gates, signs) and learns
           the whole closure, not its end. Who is already waiting learns it when it starts; who is on board or
           at a stop where the runs end before the closed section learns it there.
+          For those who read the notices, what they say (the promised end, the reopening) prevails over what
+          was seen in person, from their publication; without notices the closure is believed to last.
+Left behind  a Cotral bus or a train seen going by is gone: it is not offered again. Who is put off a train
+          before a closed section may board the next one at the same platform. With no trip left within the
+          horizon, or after a vehicle that does not come, the traveller looks again every RETRY seconds; the
+          journey ends as 'too_long' three hours after the departure.
 """
 from __future__ import annotations
 
@@ -29,6 +35,7 @@ LOCAL_TRAINS = {'0083_BUS', '0083_REG', '0083_RV', '0083_SFM', '0083_MET'}
 MODI = ('bus', 'metro', 'ferrovie_cotral', 'treni', 'bus_cotral')       # 'bus': the RSM episodes of E5
 NAMES = {'metro': 'metro', 'ferrovie Cotral': 'ferrovie_cotral', 'treni': 'treni', 'bus Cotral': 'bus_cotral'}
 BIG = 10 ** 9
+RETRY = 600                      # s between two looks when no trip is left, or after a vehicle that does not come
 
 
 def network(root, urban_zip, date):
@@ -65,6 +72,28 @@ def line(route):
 def one_run(route):
     """A run seen not stopping says nothing about the next ones: buses and trains of different services."""
     return line(route).endswith(':*')
+
+
+def run_of(trip_id):
+    """The run of a trip, also when a closure split it in two (real_day.interrupt)."""
+    return trip_id.removesuffix('#2')
+
+
+def without(net, runs):
+    """Copy of net without the given runs: they went by and the traveller is not on them."""
+    from network import Network
+    n = Network()
+    n.stops, n.stats = net.stops, dict(net.stats)
+    n.closed_calls = getattr(net, 'closed_calls', frozenset())
+    for t in net.trips:
+        if run_of(t.trip_id) in runs:
+            continue
+        i = len(n.trips)
+        n.trips.append(t)
+        for p, c in enumerate(t.stops[:-1]):
+            if c.pickup == 0:
+                n.boardings[c.stop].append((i, p, c.dep))
+    return n
 
 
 def load(root, date, sched, seqmap, folder=None):
@@ -157,6 +186,14 @@ def uses(plan, x):
 def explains(closures, route, stop, t):
     """The published closure in force at t because of which `route` does not serve `stop`."""
     return next((e for e in closures if route in e.routes and stop in e.stops and e.t0 <= t < e.t1), None)
+
+
+def believed(revealed, closures, k, ideal=False):
+    """What was seen in person (route, stop, time), without what a notice already explains at k: from its
+    publication the notice says until when the section is closed, and it prevails. ideal: known from the start."""
+    return [(r, s, t) for r, s, t in revealed
+            if not any((e.t0 if ideal else e.known) <= k and r in e.routes and s in e.stops and e.t0 <= t < e.t1
+                       for e in closures)]
 
 
 def make_executor(base):
