@@ -1,0 +1,7 @@
+{
+ "descrizione": "Rete generale senza interruzioni, martedì 15/12/2026: tempi interni delle stazioni del profilo lento, e caso base alle 8 ripetuto come controllo",
+ "casi": [
+  {"giorno": "20261215", "raggio_m": 400, "cambio_treni_s": 300, "stazioni": "lento", "ore": [8, 13, 18, 22]},
+  {"giorno": "20261215", "raggio_m": 400, "cambio_treni_s": 300, "ore": [8]}
+ ]
+}
