@@ -12,6 +12,8 @@ from the bus stop in front of it, Montebello 1,184 m. Streets allowed: the same 
               - every street node within NEAR m: a station is assumed to be open on both sides of the
                 tracks, because the map does not say which exits are open;
               - the entrances on the map within FAR m (metro: subway_entrance; railway: train_station_entrance);
+              - railway: the entrances on the outline of the station buildings (building=train_station, not those
+                for parking, staff or emergencies) within FAR m;
               - railway: the nodes of the platforms (railway=platform, not tram) within FAR m joined to the streets.
             The way from the position to the point is a straight line. Nobody walks through a station to
             go elsewhere. If there is no such point: nearest street node.
@@ -79,16 +81,31 @@ def handler():
         def __init__(self):
             super().__init__()
             self.platform, self.entrance = set(), {'metro': set(), 'treno': set()}
+            self.doors, self.on_way = set(), {}               # doors of any building; those on each way
 
         def node(self, n):
             kind = {'subway_entrance': 'metro', 'train_station_entrance': 'treno'}.get(n.tags.get('railway'))
             if kind:
                 self.entrance[kind].add(n.id)
+            if n.tags.get('entrance') in ('yes', 'main', 'entrance', 'public', 'secondary') and \
+                    n.tags.get('access') not in ('no', 'private'):
+                self.doors.add(n.id)
 
         def way(self, w):
             if w.tags.get('railway') == 'platform' and w.tags.get('tram') != 'yes':
                 self.platform |= {n.ref for n in w.nodes}
+            doors = {n.ref for n in w.nodes} & self.doors
+            if doors:
+                self.on_way[w.id] = doors
+                if w.tags.get('building') == 'train_station':
+                    self.entrance['treno'] |= doors
             super().way(w)
+
+        def relation(self, r):
+            if r.tags.get('building') == 'train_station':
+                for m in r.members:
+                    if m.type == 'w':
+                        self.entrance['treno'] |= self.on_way.get(m.ref, set())
     return Streets()
 
 
