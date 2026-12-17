@@ -1,0 +1,9 @@
+{
+ "descrizione": "Cammini a piedi fra tutte le fermate della rete multimodale di Roma (orari dal 2 al 16/12/2026), stazioni con tutte le uscite, compresi gli ingressi degli edifici e i capolinea dei bus (sostituisce le due precedenti)",
+ "pbf": "europe/italy/centro-261214.osm.pbf",
+ "pbf_md5": "f5deffccd8739b61970655dd598c9510",
+ "fermate": "fermate_rete_20261217.parquet",
+ "fermate_sha256": "d8e9165530c31ab37f961b7e4dd71fe8db255bfbc2290465ee80e181616cee48",
+ "raggio_m": 800,
+ "limite_m": 2500
+}
