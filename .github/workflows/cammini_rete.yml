@@ -18,7 +18,7 @@ permissions:
   contents: write
 concurrency:
   group: cammini-rete
-  cancel-in-progress: false
+  cancel-in-progress: true        # una richiesta nuova sostituisce quella in corso
 jobs:
   calcola:
     runs-on: ubuntu-latest
@@ -32,6 +32,8 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.14", cache: pip, cache-dependency-path: simulazione/requisiti_osm.txt }
       - run: pip install -r simulazione/requisiti_osm.txt
+      - uses: actions/cache@v4          # lo stesso estratto si scarica una volta sola
+        with: { path: osm_pbf, key: "osm-centro-261214" }
       - name: Ingressi (estratto OSM e fermate, con impronte)
         run: |
           set -euo pipefail
@@ -39,9 +41,15 @@ jobs:
           else f=$(git diff --name-only --diff-filter=AM HEAD~1 HEAD -- 'simulazione/cammini_rete/*.json'); fi
           [ "$(printf '%s\n' "$f" | grep -c .)" = 1 ] || { echo "serve esattamente una richiesta, trovate: $f"; exit 1; }
           leggi() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))[sys.argv[2]])' "$f" "$1"; }
-          PBF="$RUNNER_TEMP/$(basename "$(leggi pbf)")"
-          curl -sSfL --retry 6 --retry-delay 10 -o "$PBF" "https://download.geofabrik.de/$(leggi pbf)"
-          echo "$(leggi pbf_md5)  $PBF" | md5sum -c --quiet
+          mkdir -p osm_pbf; PBF="$PWD/osm_pbf/$(basename "$(leggi pbf)")"
+          intero() { echo "$(leggi pbf_md5)  $PBF" | md5sum -c --quiet 2>/dev/null; }
+          # un collegamento lento o fermo si chiude e si riprende da dove era arrivato
+          for i in $(seq 1 30); do
+            intero && break
+            curl -sSfL -C - --connect-timeout 20 --speed-limit 300000 --speed-time 30 -o "$PBF" "https://download.geofabrik.de/$(leggi pbf)" \
+              || { echo "tentativo $i: $(stat -c %s "$PBF" 2>/dev/null || echo 0) byte"; sleep 5; }
+          done
+          intero
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:ARCHIVE_KEY \
             -in "simulazione/cammini_rete/$(leggi fermate).enc" -out "$RUNNER_TEMP/fermate.parquet"
           echo "$(leggi fermate_sha256)  $RUNNER_TEMP/fermate.parquet" | sha256sum -c --quiet

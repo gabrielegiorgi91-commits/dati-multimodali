@@ -4,7 +4,10 @@
 Replaces, for the multimodal network, the two files of osm_walks.py (urban stops; other operators), which
 attached every stop to the single nearest street node. For a station this is often the wrong side
 of the tracks, or the wrong place altogether when the timetable position is wrong: Settebagni was 848 m
-from the bus stop in front of it, Montebello 1,184 m. Streets allowed: the same (osm_walks.Walkable).
+from the bus stop in front of it, Montebello 1,184 m. Streets allowed: the same (osm_walks.Walkable), plus
+the roads for buses only (access=no, not private nor foot=no) with a bus stop of the timetable within BAY m: the
+bays of a terminal, where passengers do walk. Without them seven stops of Laurentina were 630-720 m from the
+metro they stand next to.
 
   stop      attached to the nearest street node, as before
   station   position: OpenStreetMap for the railways (table made by `posizioni`), timetable for the metro.
@@ -37,7 +40,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 ROOT = Path(__file__).resolve().parents[2]
-NEAR, FAR = 50.0, 200.0
+NEAR, FAR, BAY = 50.0, 200.0, 15.0
 POSITIONS = ROOT / 'E_giornata_reale/results_interruzioni/osm_posizioni_stazioni.csv'
 CLOSED = {'Roma Pigneto'}            # not open yet (map and RFI notices, 17/12/2026): no walks at all
 
@@ -82,6 +85,7 @@ def handler():
             super().__init__()
             self.platform, self.entrance = set(), {'metro': set(), 'treno': set()}
             self.doors, self.on_way = set(), {}               # doors of any building; those on each way
+            self.bus_roads = []                               # roads for buses only: [(node, lat, lon), ...]
 
         def node(self, n):
             kind = {'subway_entrance': 'metro', 'train_station_entrance': 'treno'}.get(n.tags.get('railway'))
@@ -99,6 +103,10 @@ def handler():
                 self.on_way[w.id] = doors
                 if w.tags.get('building') == 'train_station':
                     self.entrance['treno'] |= doors
+            t = w.tags
+            if (t.get('highway') == 'busway' or t.get('highway') in ('service', 'unclassified', 'residential') and t.get('access') == 'no') \
+                    and t.get('foot') is None and t.get('access') != 'private':
+                self.bus_roads.append([(n.ref, n.location.lat, n.location.lon) for n in w.nodes if n.location.valid()])
             super().way(w)
 
         def relation(self, r):
@@ -106,6 +114,29 @@ def handler():
                 for m in r.members:
                     if m.type == 'w':
                         self.entrance['treno'] |= self.on_way.get(m.ref, set())
+
+        def open_bus_roads(self, lat, lon):
+            """Adds the bus roads within BAY m of one of these stops; returns how many."""
+            from scipy.spatial import cKDTree
+            tree, n = cKDTree(ow.xy(np.asarray(lat), np.asarray(lon))), 0
+            for road in self.bus_roads:
+                if len(road) < 2:
+                    continue
+                p = ow.xy(np.array([x[1] for x in road]), np.array([x[2] for x in road]))
+                points = [a + (b - a) * k for a, b in zip(p, p[1:]) for k in np.linspace(0, 1, int(np.hypot(*(b - a)) // 5) + 2)]
+                if tree.query(np.array(points))[0].min() > BAY:
+                    continue
+                ids = []
+                for ref, la, lo in road:
+                    if ref not in self.node_id:
+                        self.node_id[ref] = len(self.lat)
+                        self.lat.append(la)
+                        self.lon.append(lo)
+                    ids.append(self.node_id[ref])
+                self.u += ids[:-1]
+                self.v += ids[1:]
+                n += 1
+            return n
     return Streets()
 
 
@@ -115,6 +146,8 @@ def walks(W, stops, radius, limit, log=print):
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components, dijkstra
     from scipy.spatial import cKDTree
+    bus = stops[stops.stazione == '']
+    log(f'bus roads opened to passengers: {W.open_bus_roads(bus.lat, bus.lon) if len(bus) else 0} of {len(W.bus_roads)}')
     P = ow.xy(np.array(W.lat), np.array(W.lon))
     u, v = np.array(W.u), np.array(W.v)
     w = np.hypot(*(P[u] - P[v]).T)
@@ -189,7 +222,7 @@ def main(argv=None):
     d.to_parquet(a.out, index=False)
     a.out.with_suffix('.json').write_text(json.dumps(dict(
         fonte=f'OpenStreetMap, {a.pbf.name} (Geofabrik), ODbL', pbf_sha256=h.hexdigest(), fermate=len(stops),
-        stazioni=int((stops.stazione != '').sum()), raggio_m=a.radius, limite_m=a.limit, vicino_m=NEAR, lontano_m=FAR,
+        stazioni=int((stops.stazione != '').sum()), raggio_m=a.radius, limite_m=a.limit, vicino_m=NEAR, lontano_m=FAR, banchine_m=BAY,
         coppie=len(d), entro={str(k): int((d.osm_m <= k).sum()) for k in (300, 400, 500, 600, 800)},
         secondi=round(time.time() - t0)), indent=1), encoding='utf-8')
 
