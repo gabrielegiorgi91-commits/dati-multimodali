@@ -127,6 +127,7 @@ class Net:
         self.base = self.project(net)
         self.trips = self.base.trips
         self.trip_index = {t.trip_id: i for i, t in enumerate(self.trips)}
+        self.lines = [line(t, self.base.stops) for t in self.trips]
         self.router = router(self.base, anchors, rail_change)
         calls = Counter(c.stop for t in self.trips for c in t.stops)
         groups = defaultdict(list)
@@ -163,6 +164,11 @@ class Net:
         n = cls(net, foot, anchors, idx, date, names=names, rail_change=rail_change)
         n.kept = kept
         return n
+
+    def line_of(self, trip_id):
+        """Line of a run, or of a piece of a run split by an interruption (`cut` adds #2, #3...)."""
+        k = self.trip_index.get(trip_id)
+        return self.lines[self.trip_index[trip_id.rpartition('#')[0]] if k is None else k]
 
     def project(self, net):
         p = self.idx.project(net)
@@ -292,10 +298,10 @@ class Net:
             for j in np.where(hit[i])[0]:
                 p = i * self.Z + j
                 s = slice(B['ptr'][p], B['ptr'][p + 1])
-                old = {self.trips[r].route_id for r in runs[s]}
-                lost_lines.update({self.trips[r].route_id for r in runs[s][bad[s]]})
+                old = {self.lines[r] for r in runs[s]}
+                lost_lines.update({self.lines[r] for r in runs[s][bad[s]]})
                 if a[j] >= 0:
-                    now = {g['route_id'] for g in legs(lab[j]) if g['type'] == 'ride'}
+                    now = {self.line_of(g['trip_id']) for g in legs(lab[j]) if g['type'] == 'ride'}
                     new_lines.update(now - old)
                     on_foot += not now
         wrong = 0
@@ -314,7 +320,7 @@ class Net:
                    minuti_mediana=round(float(np.median(m)), 2) if len(m) else None,
                    minuti_p90=round(float(np.quantile(m, .9)), 2) if len(m) else None,
                    minuti_totali=round(float(m.sum()), 1), a_piedi=int(on_foot),
-                   linee_perse=lost_lines.most_common(8), linee_usate=new_lines.most_common(12),
+                   linee_perse=lost_lines.most_common(12), linee_usate=new_lines.most_common(20),
                    anticipi=int((ok & (A >= 0) & (A < B['arr'])).sum() + (~ok & (A >= 0)).sum()),
                    controllate=int(min(check, self.Z - len(todo))), diverse=wrong)
         # travel time without interruptions of the pairs hit: what the minutes are to be compared with
@@ -400,6 +406,14 @@ class Net:
             for s in path[tuple(sorted(p))]:
                 out[s] |= pairs
         return dict(out)
+
+
+def line(t, stops):
+    """What a traveller calls the line. Almost all the regional trains of Trenitalia have one route code for the whole
+    country: their line is the pair of terminal stations, in alphabetical order (both directions together)."""
+    if feed(t.route_id) != 'trenitalia':
+        return t.route_id
+    return 'trenitalia:' + ' - '.join(sorted(stops[t.stops[i].stop]['name'] for i in (0, -1)))
 
 
 def legs(label):
