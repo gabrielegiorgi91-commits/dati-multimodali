@@ -34,6 +34,6 @@ else:
         esito = subprocess.run([str(x) for x in c], cwd=radice, stdout=log, stderr=subprocess.STDOUT).returncode
     e = letto(out)
     print(f'prova {prova}:', 'riuscita' if esito == 0 else 'NON RIUSCITA (dettagli nel pacchetto cifrato)',
-          {x: e.get(x) for x in ('partenze_fatte', 'completa', 'ripresa', 'secondi_rete', 'secondi_totali', 'anticipi')},
+          {x: e.get(x) for x in ('partenze_fatte', 'completa', 'ripresa', 'secondi_rete', 'secondi_base', 'secondi_totali', 'anticipi')},
           'giri e secondi per partenza:', [(p.get('giri'), p.get('secondi')) for p in e.get('per_partenza', [])])
     raise SystemExit(esito)

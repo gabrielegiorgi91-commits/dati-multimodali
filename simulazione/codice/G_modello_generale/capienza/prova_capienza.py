@@ -2,9 +2,9 @@
 """Un'interruzione con i mezzi che si riempiono: chi non entra aspetta il mezzo dopo o cambia strada.
 
 Chi viaggia   le persone sui treni che l'interruzione taglia: posti di quei treni × riempimento ipotizzato. Sono divise
-              in parti uguali fra le partenze (ogni `--step` minuti nella finestra) e, per ogni partenza, in parti uguali
-              fra i viaggi colpiti (coppie di zone il cui viaggio più veloce passava di lì). Non è domanda osservata:
-              è un'ipotesi dichiarata.
+              in parti uguali fra tutti i viaggi colpiti: ogni coppia di zone e ogni partenza (ogni `--step` minuti
+              nella finestra) il cui viaggio più veloce passava di lì pesa uguale. Una partenza con meno viaggi
+              colpiti porta quindi meno persone. Non è domanda osservata: è un'ipotesi dichiarata.
 Posti liberi  per ogni corsa: posti del mezzo × (1 − quota già occupata). La quota viene dal file delle ipotesi
               (`ipotesi_riempimento.csv`, una colonna per prova): per i bus di Roma pesa le classi osservate
               (`linee_urbane.csv`), per metro e treni è un'ipotesi. I posti liberi valgono per ogni tratto della corsa.
@@ -157,7 +157,7 @@ def _base(x):
         for k, b, a in mine:
             hit = HITS.get(int(k))
             if hit and (hit[0] == 'via' or any(b <= p < a for p in hit[1])):
-                out.append((int(j), int(arr[j]), frozenset(s for k2, b2, a2 in mine for s in SEC[k2][b2:a2].tolist())))
+                out.append((int(j), int(arr[j]), np.unique(np.concatenate([SEC[k2][b2:a2] for k2, b2, a2 in mine])).tobytes()))
                 break
     return i, t, out
 
@@ -236,31 +236,36 @@ def main(argv=None):
     every_time = list(range(case['inizio'], case['fine'], a.step * 60))
     times = every_time[:a.departures or None]       # a test with fewer departures is the beginning of the whole run
     rep = dict(caso=case['id'], nome=case['nome'], giorno=a.date, prova=a.prova, ipotesi=hyp.to_dict(), partenze=[f'{t // 3600}:{t // 60 % 60:02}' for t in times], campione=a.sample,
-               zone=len(zones), corse_tagliate=len(HITS), persone=round(people, 1), persone_per_partenza=round(people / len(every_time), 1), secondi_rete=round(time.time() - clock, 1))
+               zone=len(zones), corse_tagliate=len(HITS), persone=round(people, 1), secondi_rete=round(time.time() - clock, 1))
 
     key = dict(caso=case['id'], giorno=a.date, prova=a.prova, ipotesi=hyp.to_dict(), campione=a.sample, partenze=times, seme=a.seed, giri=a.rounds)
     old = pickle.loads((a.resume / 'stato.pkl').read_bytes()) if a.resume and (a.resume / 'stato.pkl').exists() else None
     if old and json.dumps(old['key'], sort_keys=True, default=str) != json.dumps(key, sort_keys=True, default=str):
         raise SystemExit('the state to resume from belongs to another run')
 
-    # 1. una partenza alla volta
+    # 1. chi è colpito, per tutte le partenze della finestra: ogni viaggio colpito porta lo stesso numero di persone
+    clock = time.time()
+    bases = {t: {(i, j): (a0, secs) for i, _, out in pool_map(_base, [(int(i), t) for i in zones], a.workers) for j, a0, secs in out} for t in every_time}
+    w = people / max(sum(map(len, bases.values())), 1)
+    rep.update(viaggi_colpiti_nella_finestra=sum(map(len, bases.values())), persone_per_gruppo=round(w, 6), secondi_base=round(time.time() - clock, 1))
+
+    # 2. una partenza alla volta
     load = {}                                                    # run -> people on each section
     closed = defaultdict(set)                                    # run -> sections that are full
-    G, per_time, weight = [], [], {}
+    G, per_time = [], []
     used, turned = defaultdict(float), defaultdict(float)        # line -> people on sections new to them, people turned away
     if old:
-        load, closed, G, per_time, weight, used, turned = (old[x] for x in ('load', 'closed', 'G', 'per_time', 'weight', 'used', 'turned'))
+        load, closed, G, per_time, used, turned = (old[x] for x in ('load', 'closed', 'G', 'per_time', 'used', 'turned'))
         rnd.bit_generator.state = old['rnd']
     rep.update(ripresa=bool(old))
     for t in times[len(per_time):]:
         if a.budget and time.time() - start > a.budget * 60:
             break
         clock = time.time()
-        base = {(i, j): (a0, secs) for i, _, out in pool_map(_base, [(int(i), t) for i in zones], a.workers) for j, a0, secs in out}
+        base = bases[t]
         pending = {x: base[x][0] for x in sorted(base)}          # the order must not depend on the machine
-        w = weight[t] = people / len(every_time) / max(len(pending), 1)
         tries, rounds, searches, s_net, s_search = defaultdict(int), 0, 0, 0.0, 0.0
-        stat = dict(partenza=f'{t // 3600}:{t // 60 % 60:02}', gruppi=len(pending), persone_per_gruppo=round(w, 5), secondi_base=round(time.time() - clock, 1), con_tratti_nuovi=0)
+        stat = dict(partenza=f'{t // 3600}:{t // 60 % 60:02}', gruppi=len(pending), persone=round(w * len(pending), 1), con_tratti_nuovi=0)
         while pending and rounds < a.rounds:
             rounds += 1
             tick = time.time()
@@ -281,7 +286,7 @@ def main(argv=None):
                 if arr < 0:                                      # not even in 3 hours
                     G.append((t, i, j, pending.pop((i, j)), -1, tries[i, j]))
                     continue
-                mine = base[i, j][1]
+                mine = set(np.frombuffer(base[i, j][1], np.int32).tolist())
                 new = [(k, p) for k, b, e, _ in rides for p, s in zip(range(b, e), SEC[k][b:e].tolist()) if s not in mine]
                 full = [(k, p) for k, p in new if (load[k][p] if k in load else 0.0) + w > free[k] + 1e-9]
                 if full:
@@ -304,7 +309,7 @@ def main(argv=None):
         stat.update(giri=rounds, ricerche=searches, secondi_reti=round(s_net, 1), secondi_ricerche=round(s_search, 1), senza_posto_dopo_i_giri=len(pending), tratti_chiusi=sum(map(len, closed.values())), secondi=round(time.time() - clock, 1))
         per_time.append(stat)
         print(json.dumps(stat, ensure_ascii=False), flush=True)
-        (a.out / 'stato.pkl').write_bytes(pickle.dumps(dict(key=key, load=load, closed=closed, G=G, per_time=per_time, weight=weight, used=used, turned=turned, rnd=rnd.bit_generator.state)))
+        (a.out / 'stato.pkl').write_bytes(pickle.dumps(dict(key=key, load=load, closed=closed, G=G, per_time=per_time, used=used, turned=turned, rnd=rnd.bit_generator.state)))
 
     # 3. esito
     A = np.array(G, np.int64).reshape(-1, 6)
@@ -312,7 +317,7 @@ def main(argv=None):
         (a.out / 'riepilogo.json').write_text(json.dumps({**rep, 'partenze_fatte': 0, 'completa': False}, ensure_ascii=False, indent=1), encoding='utf-8')
         raise SystemExit('no departure done within the budget')
     a0, a1, tr = A[:, 3], A[:, 4], A[:, 5]
-    w = np.array([weight[int(x)] for x in A[:, 0]])
+    w = np.full(len(A), w)
     ok = a1 >= 0
     cdf = lambda q: float(late[np.argsort(late)][np.searchsorted(np.cumsum(w[ok][np.argsort(late)]), q * w[ok].sum())])
     late = (a1 - a0)[ok] / 60
@@ -331,7 +336,7 @@ def main(argv=None):
         full_runs[net.names.get(net.lines[k], net.lines[k])] += 1
     lines['corse_piene'] = lines.linea.map(full_runs).fillna(0).astype(int)
     lines.to_csv(a.out / 'linee.csv', index=False, encoding='utf-8')
-    np.savez_compressed(a.out / 'gruppi.npz', gruppi=A, colonne=np.array(['partenza', 'da', 'a', 'arrivo_senza_interruzione', 'arrivo', 'volte_rimandato']), persone_per_gruppo=w)
+    np.savez_compressed(a.out / 'gruppi.npz', gruppi=A, colonne=np.array(['partenza', 'da', 'a', 'arrivo_senza_interruzione', 'arrivo', 'volte_rimandato']), persone_per_gruppo=w[0])
     # arrivo: -1 = non arriva entro 3 ore, -2 = ancora senza posto dopo tutti i giri
     (a.out / 'riepilogo.json').write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding='utf-8')
     print(json.dumps({k: v for k, v in rep.items() if k not in ('per_partenza', 'ipotesi')}, ensure_ascii=False))
