@@ -1,0 +1,17 @@
+{
+ "descrizione": "Prova piccola del calcolo con i mezzi che si riempiono: metro B chiusa fra Cavour e Colosseo, martedì 15/12/2026, solo le partenze delle 8:00 e delle 8:10 (sono l'inizio del calcolo intero); senza limite di posti e con tre ipotesi di riempimento",
+ "giorno": "20261215",
+ "caso": "tratta|urban|metro|CAVOUR|COLOSSEO",
+ "ora": 8,
+ "minuti": 120,
+ "passo_min": 10,
+ "prove": [
+  "nessuna",
+  "basso",
+  "centrale",
+  "alto"
+ ],
+ "persone_senza_limite": "centrale",
+ "budget_min": 120,
+ "partenze": 2
+}
