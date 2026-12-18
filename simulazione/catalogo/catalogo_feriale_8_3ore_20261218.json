@@ -1,0 +1,6 @@
+{
+ "descrizione": "Catalogo completo delle interruzioni possibili con la misura corretta: martedì 15/12/2026, partenza alle 8, interruzione di due ore nota dall'inizio; i viaggi che superano i 90 minuti si seguono fino a 3 ore",
+ "prove": [
+  {"nome": "feriale_8_120min", "giorno": "20261215", "ora": 8, "minuti": 120, "raggio_m": 400, "cambio_treni_s": 300, "controlli": 4, "macchine": 36}
+ ]
+}
