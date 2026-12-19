@@ -15,6 +15,7 @@ A tram section served in one direction only has verso_unico = true.
 --lines adds whole lines not running (id 'linea|<route id>'), alone and for --together.
 --stages computes one case after the other, each with all the processes, the zones with more trips hit first, and writes
 in every row after how many seconds 50, 80, 90 and 100% of the answer was there (`tappe`).
+--engine veloce searches with the fast engine (G_modello_generale/motore_veloce, it needs numba): the same numbers, sooner.
 Output: casi.jsonl (what is interrupted), esiti.jsonl (Net.effect), zone.npz (counts per zone: `righe`), corsa.json."""
 from __future__ import annotations
 
@@ -153,11 +154,17 @@ def main(argv=None):
     ap.add_argument('--check', type=int, default=0, help='zones not touched to recompute in each case')
     ap.add_argument('--workers', type=int, default=os.cpu_count())
     ap.add_argument('--list', action='store_true', help='only write the cases')
+    ap.add_argument('--engine', choices=('attuale', 'veloce'), default='attuale')
     ap.add_argument('--out', type=Path, required=True)
     a = ap.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
     t, clock = int(a.hour * 3600), time.time()
-    net = Net.load(a.date, radius=a.radius, rail_change=a.rail_change, profile=a.station_profile)
+    cls = Net
+    if a.engine == 'veloce':
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'motore_veloce'))
+        from generale_veloce import NetVeloce as cls
+    net = cls.load(a.date, radius=a.radius, rail_change=a.rail_change, profile=a.station_profile)
     every = catalogue(net, t, t + int(a.minutes * 60), a.seed)
     count = lambda cs: {k: sum(c['tipo'] == k for c in cs) for k in KINDS}
     cases, rnd = every, random.Random(a.seed)
@@ -190,7 +197,7 @@ def main(argv=None):
                fetta=a.slice, catalogo=count(every), casi=count(cases), zone=net.Z, secondi_rete=round(time.time() - clock, 1))
     if a.together or a.lines:
         rep.update(insieme=sum(c['tipo'] == 'insieme' for c in cases), linee=sum(c['tipo'] == 'linea' for c in cases))
-    rep['a_tappe'] = a.stages
+    rep['a_tappe'], rep['motore'] = a.stages, a.engine
     if not a.list:
         clock = time.time()
         net.set_before(t, matrix(net, t, a.workers))

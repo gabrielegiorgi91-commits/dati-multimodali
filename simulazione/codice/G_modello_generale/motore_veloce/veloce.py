@@ -4,6 +4,7 @@ the same order, on vectors of integers instead of objects. The rules are in READ
 touched and stays the reference: this one is valid only where it gives the same labels.
 
     R = Rete(network, anchors)                      # network.Network (also one with an interruption), set of anchors
+    R2 = R.derive(network, other)                   # the vectors of `other`, a network that shares with `network` what did not change
     best, lab, P = search(R, seeds, t, horizon)     # arrival and label of every stop, and the table of the labels
     rides(P, lab[s])                                # [(run, boarding position, alighting position)] of the path to s
 
@@ -43,9 +44,9 @@ class Rete:
         self.ids = list(ids)
         self.index = ix = {s: i for i, s in enumerate(self.ids)}
         self.N, self.T = len(self.ids), len(net.trips)
-        n = [len(t.stops) for t in net.trips]
-        self.trip_ptr = np.concatenate([[0], np.cumsum(n)]).astype(np.int64)
-        C = int(self.trip_ptr[-1])
+        self.trip_len = np.array([len(t.stops) for t in net.trips], np.int64)
+        self.trip_start = np.concatenate([[0], np.cumsum(self.trip_len)[:-1]]).astype(np.int64) if self.T else np.zeros(0, np.int64)
+        C = int(self.trip_len.sum())
         self.call_stop, self.call_arr, self.call_dep, self.call_drop = (np.zeros(C, np.int32) for _ in range(4))
         self.trip_rail = np.array([t.mode in guard_modes for t in net.trips], np.bool_)
         k = 0
@@ -59,7 +60,9 @@ class Rete:
             for b in sorted(net.boardings.get(s, ()), key=lambda r: (r[2], r[0], r[1])):
                 trip.append(b[0]); pos.append(b[1]); dep.append(b[2])
             ptr.append(len(dep))
-        self.b_ptr, self.b_dep, self.b_trip, self.b_pos = np.array(ptr, np.int64), np.array(dep, np.int32), np.array(trip, np.int32), np.array(pos, np.int32)
+        self.b_start, self.b_len = np.array(ptr[:-1], np.int64), np.diff(np.array(ptr, np.int64))
+        self.b_dep, self.b_trip, self.b_pos = np.array(dep, np.int32), np.array(trip, np.int32), np.array(pos, np.int32)
+        self.guard_modes, self.max_edge, self.anchors = tuple(guard_modes), max_edge, anchors
         # walking links that some state can use, in the order of the network: 1 = station link (to OPAQUE), 2 = walk between anchors (to WALK)
         ptr, to, dt, kind = [0], [], [], []
         for s in self.ids:
@@ -80,8 +83,48 @@ class Rete:
         self.f_ptr, self.f_to, self.f_dt, self.f_kind = np.array(ptr, np.int64), np.array(to, np.int32), np.array(dt, np.int32), np.array(kind, np.int8)
 
     def vectors(self):
-        return (self.N, self.T, self.trip_ptr, self.call_stop, self.call_arr, self.call_dep, self.call_drop, self.trip_rail,
-                self.b_ptr, self.b_dep, self.b_trip, self.b_pos, self.f_ptr, self.f_to, self.f_dt, self.f_kind)
+        return (self.N, self.T, self.trip_start, self.trip_len, self.call_stop, self.call_arr, self.call_dep, self.call_drop, self.trip_rail,
+                self.b_start, self.b_len, self.b_dep, self.b_trip, self.b_pos, self.f_ptr, self.f_to, self.f_dt, self.f_kind)
+
+    def derive(self, base, net):
+        """The vectors of `net`, a network made from `base` (the network of these vectors) by changing some runs: the runs
+        and the lists of departures that are the same objects are not read again; those changed are written after the
+        others. The same stops and walking links are required: otherwise everything is made again."""
+        if net.foot is not base.foot or net.stops is not base.stops or len(net.trips) < self.T:
+            return Rete(net, self.anchors, self.guard_modes, self.max_edge)
+        ix = self.index
+        changed = [k for k in range(self.T) if net.trips[k] is not base.trips[k]] + list(range(self.T, len(net.trips)))
+        if any(c.stop not in ix for k in changed for c in net.trips[k].stops):
+            return Rete(net, self.anchors, self.guard_modes, self.max_edge)
+        R = object.__new__(Rete)
+        R.__dict__.update(self.__dict__)
+        R.T = len(net.trips)
+        start, size = list(self.trip_start) + [0] * (R.T - self.T), list(self.trip_len) + [0] * (R.T - self.T)
+        stop, arr, dep, drop, at = [], [], [], [], len(self.call_stop)
+        for k in changed:
+            t = net.trips[k]
+            start[k], size[k] = at + len(stop), len(t.stops)
+            for c in t.stops:
+                stop.append(ix[c.stop]); arr.append(c.arr); dep.append(c.dep); drop.append(c.dropoff)
+        R.trip_start, R.trip_len = np.array(start, np.int64), np.array(size, np.int64)
+        R.call_stop, R.call_arr, R.call_dep, R.call_drop = (np.concatenate([a, np.array(b, np.int32)]) for a, b in
+                                                            ((self.call_stop, stop), (self.call_arr, arr), (self.call_dep, dep), (self.call_drop, drop)))
+        R.trip_rail = np.concatenate([self.trip_rail, np.array([net.trips[k].mode in self.guard_modes for k in range(self.T, R.T)], np.bool_)])
+        for k in changed:
+            if k < self.T:
+                R.trip_rail[k] = net.trips[k].mode in self.guard_modes
+        b_start, b_len, dep, trip, pos, at = self.b_start.copy(), self.b_len.copy(), [], [], [], len(self.b_dep)
+        for s in set(net.boardings) | set(base.boardings):
+            new = net.boardings.get(s, ())
+            if new is base.boardings.get(s, ()):
+                continue
+            k = ix[s]
+            b_start[k], b_len[k] = at + len(dep), len(new)
+            for b in sorted(new, key=lambda r: (r[2], r[0], r[1])):
+                trip.append(b[0]); pos.append(b[1]); dep.append(b[2])
+        R.b_start, R.b_len = b_start, b_len
+        R.b_dep, R.b_trip, R.b_pos = (np.concatenate([a, np.array(b, np.int32)]) for a, b in ((self.b_dep, dep), (self.b_trip, trip), (self.b_pos, pos)))
+        return R
 
 
 @njit(cache=True)
@@ -96,7 +139,7 @@ def _label(L, n, stop, when, parent, kind, a, b, c):
 
 
 @njit(cache=True)
-def _search(N, T, trip_ptr, call_stop, call_arr, call_dep, call_drop, trip_rail, b_ptr, b_dep, b_trip, b_pos, f_ptr, f_to, f_dt, f_kind,
+def _search(N, T, trip_start, trip_len, call_stop, call_arr, call_dep, call_drop, trip_rail, b_start, b_len, b_dep, b_trip, b_pos, f_ptr, f_to, f_dt, f_kind,
             seeds, at, H, K, buffer, rail_change):
     """TrainChangeRouter.route_from_seeds with every stop as a destination. Returns the best arrival and label of every
     stop and the table of the labels: stop, time, parent, kind, and (run, boarding position, alighting position) or (from stop, 0, 0)."""
@@ -166,7 +209,8 @@ def _search(N, T, trip_ptr, call_stop, call_arr, call_dep, call_drop, trip_rail,
         for k in cur_order:
             s, st = k // STATES, k % STATES
             lag = 0 if st == SEED else (rail_change if st == RAIL else buffer)
-            lo, hi = b_ptr[s], b_ptr[s + 1]
+            lo = b_start[s]
+            hi = lo + b_len[s]
             a = lo + np.searchsorted(b_dep[lo:hi], cur_time[k] + lag, side='left')
             b = lo + np.searchsorted(b_dep[lo:hi], h, side='right')
             lab = cur_lab[k]
@@ -177,7 +221,7 @@ def _search(N, T, trip_ptr, call_stop, call_arr, call_dep, call_drop, trip_rail,
                     cand.append(tid)
                     c1_pos[tid], c1_lab[tid], c2_pos[tid] = pos, lab, -1
                     continue
-                base = trip_ptr[tid]
+                base = trip_start[tid]
                 if call_stop[base + c1_pos[tid]] == s:
                     if pos < c1_pos[tid]:
                         c1_pos[tid], c1_lab[tid] = pos, lab
@@ -196,7 +240,7 @@ def _search(N, T, trip_ptr, call_stop, call_arr, call_dep, call_drop, trip_rail,
         nxt_order = [0]
         nxt_order.pop()
         for tid in cand:
-            base, size = trip_ptr[tid], trip_ptr[tid + 1] - trip_ptr[tid]
+            base, size = trip_start[tid], trip_len[tid]
             new = RAIL if trip_rail[tid] else FRESH
             for j in range(c1_pos[tid] + 1, size):
                 arr = call_arr[base + j]
