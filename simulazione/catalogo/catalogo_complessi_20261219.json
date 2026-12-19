@@ -1,0 +1,65 @@
+{
+ "descrizione": "Guasti complessi sulla rete di martedì 15/12/2026, ore 8, 2 ore, 400 m, 5 minuti di cambio. quattro_dicembre = metro A, metro C e Roma-Lido ferme insieme (lo schema della chiusura vera del 4/12/2026, applicato agli orari del 15/12); regole_miste = stazione Termini della metro, tratta Cavour-Colosseo e strade del Colosseo (la stessa corsa della metro B è toccata da due regole); tre_metro_in_centro = metro B Cavour-Colosseo, metro A Repubblica-Termini, stazione Colosseo della metro C; cinque_insieme = le tre linee ferme più Cavour-Colosseo e le strade del Colosseo; sei_lontane = sei interruzioni in zone diverse. Più i casi singoli che li compongono (due sono nel catalogo: controllo). Due prove con gli stessi casi: mar_8_complessi come il catalogo (un processo per caso); mar_8_a_tappe un caso alla volta con tutti i processi sulle sue zone, prima le zone con più viaggi colpiti, con i tempi della risposta. I due modi devono dare gli stessi numeri.",
+ "gruppi": {
+  "linea|urban:MEA++linea|urban:MEC++linea|cotral_rail:ROMALIDO": "quattro_dicembre",
+  "stazione|urban|metro|TERMINI++tratta|urban|metro|CAVOUR|COLOSSEO++strada|0,-1": "regole_miste",
+  "tratta|urban|metro|CAVOUR|COLOSSEO++tratta|urban|metro|REPUBBLICA|TERMINI++stazione|urban|metro|COLOSSEOFORIIMPERIALI": "tre_metro_in_centro",
+  "linea|urban:MEA++linea|urban:MEC++linea|cotral_rail:ROMALIDO++tratta|urban|metro|CAVOUR|COLOSSEO++strada|0,-1": "cinque_insieme",
+  "tratta|urban|metro|CAVOUR|COLOSSEO++strada|-6,0++tratta|cotral_rail|rail|DUEPONTI|GROTTAROSSA++strada|11,-7++tratta|cotral_rail|rail|TORDIVALLE|VITINIA++tratta|trenitalia|rail|APPIANO|ROMABALDUINA": "sei_lontane"
+ },
+ "prove": [
+  {
+   "nome": "mar_8_complessi",
+   "giorno": "20261215",
+   "ora": 8,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 2,
+   "includi": [
+    "tratta|urban|metro|CAVOUR|COLOSSEO",
+    "stazione|urban|metro|TERMINI"
+   ],
+   "linee": [
+    "urban:MEA",
+    "urban:MEC",
+    "cotral_rail:ROMALIDO"
+   ],
+   "insieme": [
+    "linea|urban:MEA++linea|urban:MEC++linea|cotral_rail:ROMALIDO",
+    "stazione|urban|metro|TERMINI++tratta|urban|metro|CAVOUR|COLOSSEO++strada|0,-1",
+    "tratta|urban|metro|CAVOUR|COLOSSEO++tratta|urban|metro|REPUBBLICA|TERMINI++stazione|urban|metro|COLOSSEOFORIIMPERIALI",
+    "linea|urban:MEA++linea|urban:MEC++linea|cotral_rail:ROMALIDO++tratta|urban|metro|CAVOUR|COLOSSEO++strada|0,-1",
+    "tratta|urban|metro|CAVOUR|COLOSSEO++strada|-6,0++tratta|cotral_rail|rail|DUEPONTI|GROTTAROSSA++strada|11,-7++tratta|cotral_rail|rail|TORDIVALLE|VITINIA++tratta|trenitalia|rail|APPIANO|ROMABALDUINA"
+   ]
+  },
+  {
+   "nome": "mar_8_a_tappe",
+   "a_tappe": true,
+   "giorno": "20261215",
+   "ora": 8,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 2,
+   "includi": [
+    "tratta|urban|metro|CAVOUR|COLOSSEO",
+    "stazione|urban|metro|TERMINI"
+   ],
+   "linee": [
+    "urban:MEA",
+    "urban:MEC",
+    "cotral_rail:ROMALIDO"
+   ],
+   "insieme": [
+    "linea|urban:MEA++linea|urban:MEC++linea|cotral_rail:ROMALIDO",
+    "stazione|urban|metro|TERMINI++tratta|urban|metro|CAVOUR|COLOSSEO++strada|0,-1",
+    "tratta|urban|metro|CAVOUR|COLOSSEO++tratta|urban|metro|REPUBBLICA|TERMINI++stazione|urban|metro|COLOSSEOFORIIMPERIALI",
+    "linea|urban:MEA++linea|urban:MEC++linea|cotral_rail:ROMALIDO++tratta|urban|metro|CAVOUR|COLOSSEO++strada|0,-1",
+    "tratta|urban|metro|CAVOUR|COLOSSEO++strada|-6,0++tratta|cotral_rail|rail|DUEPONTI|GROTTAROSSA++strada|11,-7++tratta|cotral_rail|rail|TORDIVALLE|VITINIA++tratta|trenitalia|rail|APPIANO|ROMABALDUINA"
+   ]
+  }
+ ]
+}
