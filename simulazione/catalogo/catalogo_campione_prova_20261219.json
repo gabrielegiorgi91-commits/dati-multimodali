@@ -1,0 +1,197 @@
+{
+ "descrizione": "Prova piccola del campione in altre condizioni: gli stessi casi del catalogo del 18/12 (martedì 15/12/2026, ore 8, 2 ore, 400 m, 5 minuti di cambio) ricalcolati cambiando una cosa per volta: mar_8 = come il catalogo (controllo); mar_13 = alle 13; mar_18 = alle 18; sab_8 = sabato 12/12; dom_8 = domenica 13/12; mar_8_60min = interruzione di 1 ora; mar_8_180min = interruzione di 3 ore; mar_8_800m = fino a 800 m a piedi fra le fermate; mar_8_cambio3 = 3 minuti per cambiare treno; mar_8_cambio10 = 10 minuti per cambiare treno",
+ "mancanti": {
+  "mar_8": [],
+  "mar_13": [],
+  "mar_18": [],
+  "sab_8": [],
+  "dom_8": [],
+  "mar_8_60min": [],
+  "mar_8_180min": [],
+  "mar_8_800m": [],
+  "mar_8_cambio3": [],
+  "mar_8_cambio10": []
+ },
+ "prove": [
+  {
+   "nome": "mar_8",
+   "giorno": "20261215",
+   "ora": 8,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 1,
+   "includi": [
+    "stazione|urban|metro|MANZONI",
+    "stazione|trenitalia|rail|TIVOLITERME",
+    "tratta|trenitalia|rail|CAMPOLEONE|CISTERNADILATINA",
+    "tratta|urban|metro|CAVOUR|COLOSSEO",
+    "strada|-4,6",
+    "strada|11,-7"
+   ]
+  },
+  {
+   "nome": "mar_13",
+   "giorno": "20261215",
+   "ora": 13,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 1,
+   "includi": [
+    "stazione|urban|metro|MANZONI",
+    "stazione|trenitalia|rail|TIVOLITERME",
+    "tratta|trenitalia|rail|CAMPOLEONE|CISTERNADILATINA",
+    "tratta|urban|metro|CAVOUR|COLOSSEO",
+    "strada|-4,6",
+    "strada|11,-7"
+   ]
+  },
+  {
+   "nome": "mar_18",
+   "giorno": "20261215",
+   "ora": 18,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 1,
+   "includi": [
+    "stazione|urban|metro|MANZONI",
+    "stazione|trenitalia|rail|TIVOLITERME",
+    "tratta|trenitalia|rail|CAMPOLEONE|CISTERNADILATINA",
+    "tratta|urban|metro|CAVOUR|COLOSSEO",
+    "strada|-4,6",
+    "strada|11,-7"
+   ]
+  },
+  {
+   "nome": "sab_8",
+   "giorno": "20261212",
+   "ora": 8,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 1,
+   "includi": [
+    "stazione|urban|metro|MANZONI",
+    "stazione|trenitalia|rail|TIVOLITERME",
+    "tratta|trenitalia|rail|CAMPOLEONE|CISTERNADILATINA",
+    "tratta|urban|metro|CAVOUR|COLOSSEO",
+    "strada|-4,6",
+    "strada|11,-7"
+   ]
+  },
+  {
+   "nome": "dom_8",
+   "giorno": "20261213",
+   "ora": 8,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 1,
+   "includi": [
+    "stazione|urban|metro|MANZONI",
+    "stazione|trenitalia|rail|TIVOLITERME",
+    "tratta|trenitalia|rail|CAMPOLEONE|CISTERNADILATINA",
+    "tratta|urban|metro|CAVOUR|COLOSSEO",
+    "strada|-4,6",
+    "strada|11,-7"
+   ]
+  },
+  {
+   "nome": "mar_8_60min",
+   "giorno": "20261215",
+   "ora": 8,
+   "minuti": 60,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 1,
+   "includi": [
+    "stazione|urban|metro|MANZONI",
+    "stazione|trenitalia|rail|TIVOLITERME",
+    "tratta|trenitalia|rail|CAMPOLEONE|CISTERNADILATINA",
+    "tratta|urban|metro|CAVOUR|COLOSSEO",
+    "strada|-4,6",
+    "strada|11,-7"
+   ]
+  },
+  {
+   "nome": "mar_8_180min",
+   "giorno": "20261215",
+   "ora": 8,
+   "minuti": 180,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 1,
+   "includi": [
+    "stazione|urban|metro|MANZONI",
+    "stazione|trenitalia|rail|TIVOLITERME",
+    "tratta|trenitalia|rail|CAMPOLEONE|CISTERNADILATINA",
+    "tratta|urban|metro|CAVOUR|COLOSSEO",
+    "strada|-4,6",
+    "strada|11,-7"
+   ]
+  },
+  {
+   "nome": "mar_8_800m",
+   "giorno": "20261215",
+   "ora": 8,
+   "minuti": 120,
+   "raggio_m": 800,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 1,
+   "includi": [
+    "stazione|urban|metro|MANZONI",
+    "stazione|trenitalia|rail|TIVOLITERME",
+    "tratta|trenitalia|rail|CAMPOLEONE|CISTERNADILATINA",
+    "tratta|urban|metro|CAVOUR|COLOSSEO",
+    "strada|-4,6",
+    "strada|11,-7"
+   ]
+  },
+  {
+   "nome": "mar_8_cambio3",
+   "giorno": "20261215",
+   "ora": 8,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 180,
+   "controlli": 4,
+   "macchine": 1,
+   "includi": [
+    "stazione|urban|metro|MANZONI",
+    "stazione|trenitalia|rail|TIVOLITERME",
+    "tratta|trenitalia|rail|CAMPOLEONE|CISTERNADILATINA",
+    "tratta|urban|metro|CAVOUR|COLOSSEO",
+    "strada|-4,6",
+    "strada|11,-7"
+   ]
+  },
+  {
+   "nome": "mar_8_cambio10",
+   "giorno": "20261215",
+   "ora": 8,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 600,
+   "controlli": 4,
+   "macchine": 1,
+   "includi": [
+    "stazione|urban|metro|MANZONI",
+    "stazione|trenitalia|rail|TIVOLITERME",
+    "tratta|trenitalia|rail|CAMPOLEONE|CISTERNADILATINA",
+    "tratta|urban|metro|CAVOUR|COLOSSEO",
+    "strada|-4,6",
+    "strada|11,-7"
+   ]
+  }
+ ]
+}
