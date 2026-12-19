@@ -1,0 +1,42 @@
+{
+ "descrizione": "Confronto fra il motore veloce (G_modello_generale/motore_veloce/veloce.py, compilato con numba) e il motore attuale, che resta il riferimento. Da ogni zona di partenza, verso ogni fermata delle zone: stesso orario di arrivo e stesso percorso (corse, posizioni di salita e discesa, tratti a piedi). mar_8_motori: martedì 15/12/2026 alle 8, rete senza guasti a 90 minuti e a 3 ore, e a 3 ore 19 guasti: 4 scelti (metro B Cavour-Colosseo, stazione Termini della metro, strade del Colosseo, treno Appiano-Balduina), 10 estratti a sorte fra i tipi del catalogo, 3 linee intere ferme (metro A, metro C, Roma-Lido) e 2 guasti insieme (le tre linee più Cavour-Colosseo e le strade del Colosseo; Termini più Cavour-Colosseo più le strade del Colosseo, con regole miste sulla stessa corsa). sab_18_motori: sabato 12/12/2026 alle 18, rete senza guasti e 4 guasti estratti a sorte. Niente risultati nuovi del modello: solo quanto i due motori coincidono e quanto tempo impiegano.",
+ "prove": [
+  {
+   "nome": "mar_8_motori",
+   "confronto_motori": true,
+   "giorno": "20261215",
+   "ora": 8,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "macchine": 8,
+   "includi": [
+    "tratta|urban|metro|CAVOUR|COLOSSEO",
+    "stazione|urban|metro|TERMINI",
+    "strada|0,-1",
+    "tratta|trenitalia|rail|APPIANO|ROMABALDUINA"
+   ],
+   "campione": "tratta=2,stazione=1,strada=1,corsa=2,fermata=2,salto=2",
+   "linee": [
+    "urban:MEA",
+    "urban:MEC",
+    "cotral_rail:ROMALIDO"
+   ],
+   "insieme": [
+    "linea|urban:MEA++linea|urban:MEC++linea|cotral_rail:ROMALIDO++tratta|urban|metro|CAVOUR|COLOSSEO++strada|0,-1",
+    "stazione|urban|metro|TERMINI++tratta|urban|metro|CAVOUR|COLOSSEO++strada|0,-1"
+   ]
+  },
+  {
+   "nome": "sab_18_motori",
+   "confronto_motori": true,
+   "giorno": "20261212",
+   "ora": 18,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "macchine": 2,
+   "campione": "tratta=1,stazione=1,strada=1,fermata=1"
+  }
+ ]
+}
