@@ -37,6 +37,7 @@ recomputes some of the others and they must not change).
 from __future__ import annotations
 
 import math
+import multiprocessing as mp
 import sys
 import time
 from collections import Counter, defaultdict
@@ -122,6 +123,14 @@ def place_stations(net, csv):
             m['lat'], m['lon'] = p
             n += 1
     return n
+
+
+_CTX = None                    # (network, what one zone needs) of the case being computed, for the processes that share its zones
+
+
+def _zone(i):
+    net, ctx = _CTX
+    return net.replan(ctx, i)
 
 
 class Net:
@@ -218,20 +227,12 @@ class Net:
         """{run index: (rule, positions)} of one interruption. Rules: 'salta' the vehicle does not serve those
         calls; 'taglia' nobody rides across position p -> p + 1; 'via' the run is not there; 'attorno' a tram
         does not pass there. 'insieme' = several interruptions at once (case['parti']): a run hit by more than
-        one keeps the union of the positions; two different rules on the same run are not handled (error)."""
+        one keeps the union of the positions of each rule ('misto' = more than one rule: ((rule, positions), ...))."""
         if case['tipo'] == 'insieme':
             hits = {}
             for part in case['parti']:
-                for k, (rule, pos) in self.hits_of(part).items():
-                    old = hits.get(k)
-                    if old is None:
-                        hits[k] = (rule, pos)
-                    elif 'via' in (rule, old[0]):
-                        hits[k] = ('via', ())
-                    elif rule == old[0]:
-                        hits[k] = (rule, tuple(sorted(set(old[1]) | set(pos))))
-                    else:
-                        raise ValueError(f"{case['id']}: run {self.trips[k].trip_id} hit by two different rules ({old[0]}, {rule})")
+                for k, h in self.hits_of(part).items():
+                    hits[k] = merge(hits.get(k), h)
             return dict(sorted(hits.items()))
         t0, t1 = case['inizio'], case['fine']
         inside = lambda c: t0 <= c.arr < t1 or t0 <= c.dep < t1
@@ -300,13 +301,37 @@ class Net:
         for x in np.where(np.isin(R[:, 0], keys))[0]:
             rule, pos = hits[int(R[x, 0])]
             b, a = int(R[x, 1]), int(R[x, 2])
-            out[x] = (rule == 'via' or (rule == 'salta' and (b in pos or a in pos)) or
-                      (rule == 'taglia' and any(b <= p < a for p in pos)) or
-                      (rule == 'attorno' and any(b <= p <= a for p in pos)))
+            out[x] = any(r == 'via' or (r == 'salta' and (b in q or a in q)) or
+                         (r == 'taglia' and any(b <= p < a for p in q)) or
+                         (r == 'attorno' and any(b <= p <= a for p in q)) for r, q in (pos if rule == 'misto' else ((rule, pos),)))
         return out
 
-    def effect(self, case, t, check=0, seed=0):
-        """Summary of one interruption for who leaves at t, and the counts per zone."""
+    def replan(self, ctx, i):
+        """One zone of departure with the interruption: (arrivals, lines lost, lines used instead, trips on foot)."""
+        B, t, hit, bad, rt, long = ctx
+        runs, lost_lines, new_lines, on_foot = B['rides'][:, 0], Counter(), Counter(), 0
+        # same arrivals within 90 minutes; the longer search costs more: only when someone needs it, or very likely will
+        near = (B['arr'][i][hit[i]] - t).max() > HORIZON - 900
+        a, lab = self.search(long if near else rt, int(i), t)
+        if not near and (a[hit[i]] < 0).any():
+            a, lab = self.search(long, int(i), t)
+        for j in np.where(hit[i])[0]:
+            p = i * self.Z + j
+            s = slice(B['ptr'][p], B['ptr'][p + 1])
+            old = {self.lines[r] for r in runs[s]}
+            lost_lines.update({self.lines[r] for r in runs[s][bad[s]]})
+            if a[j] >= 0:
+                now = {self.line_of(g['trip_id']) for g in legs(lab[j]) if g['type'] == 'ride'}
+                new_lines.update(now - old)
+                on_foot += not now
+        return a, lost_lines, new_lines, on_foot
+
+    def effect(self, case, t, check=0, seed=0, first=False, workers=1):
+        """Summary of one interruption for who leaves at t, and the counts per zone.
+        first: the zones with more trips hit are recomputed first, and the row says after how many seconds
+        50, 80, 90 and 100% of the trips hit (and of those damaged) had their answer (`tappe`);
+        workers > 1: the zones of this one case are shared among that many processes (where the system can fork)."""
+        global _CTX
         start = time.time()
         B = self.before[t]
         net, hits = self.apply(case)
@@ -317,24 +342,26 @@ class Net:
         np.fill_diagonal(hit, False)
         rt, long, A = (*(router(net, self.anchors, self.rail_change, horizon=h) for h in (HORIZON, AFTER)), B['arr'].copy())
         todo = np.where(hit.any(axis=1))[0]
+        if first:
+            todo = todo[np.argsort(-hit.sum(axis=1)[todo], kind='stable')]
         lost_lines, new_lines, on_foot = Counter(), Counter(), 0
-        runs = B['rides'][:, 0]
-        for i in todo:
-            # same arrivals within 90 minutes; the longer search costs more: only when someone needs it, or very likely will
-            near = (B['arr'][i][hit[i]] - t).max() > HORIZON - 900
-            a, lab = self.search(long if near else rt, int(i), t)
-            if not near and (a[hit[i]] < 0).any():
-                a, lab = self.search(long, int(i), t)
-            A[i] = a
-            for j in np.where(hit[i])[0]:
-                p = i * self.Z + j
-                s = slice(B['ptr'][p], B['ptr'][p + 1])
-                old = {self.lines[r] for r in runs[s]}
-                lost_lines.update({self.lines[r] for r in runs[s][bad[s]]})
-                if a[j] >= 0:
-                    now = {self.line_of(g['trip_id']) for g in legs(lab[j]) if g['type'] == 'ride'}
-                    new_lines.update(now - old)
-                    on_foot += not now
+        ctx, ready, clock = (B, t, hit, bad, rt, long), time.time() - start, []
+        pool = None
+        if workers > 1 and len(todo) and 'fork' in mp.get_all_start_methods():
+            _CTX = (self, ctx)                             # the processes born now see the network with the interruption
+            pool = mp.get_context('fork').Pool(workers)
+        try:
+            for i, (a, lost_i, new_i, foot_i) in zip(todo, pool.imap(_zone, [int(i) for i in todo]) if pool else (self.replan(ctx, i) for i in todo)):
+                A[i] = a
+                lost_lines.update(lost_i)
+                new_lines.update(new_i)
+                on_foot += foot_i
+                clock.append(time.time() - start)
+        finally:
+            if pool:
+                pool.terminate()
+                pool.join()
+                _CTX = None
         wrong = 0
         if check:                                     # zones not recomputed: they must not change
             rest = np.setdiff1d(np.arange(self.Z), todo)
@@ -364,6 +391,14 @@ class Net:
         # travel time without interruptions of the pairs hit: what the minutes are to be compared with
         dur = (B['arr'] - t)[hit] / 60
         row['durata_prima'] = round(float(dur.mean()), 2) if len(dur) else None
+        if first:                                         # after how many seconds a share of the answer was there
+            steps = dict(processi=workers if pool else 1, secondi_prima_delle_ricerche=round(ready, 1))
+            for name, per_zone in (('colpite', hit.sum(1)), ('danneggiate', harm.sum(1))):
+                done = np.cumsum(per_zone[todo])
+                for q in (50, 80, 90, 100):
+                    k = int(np.searchsorted(done, done[-1] * q / 100)) if len(done) and done[-1] else None
+                    steps[f'{name}_{q}'] = None if k is None else dict(secondi=round(clock[k], 1), zone=k + 1)
+            row['tappe'] = steps
         row['secondi'] = round(time.time() - start, 1)
         zones = np.stack([hit.sum(1), lost.sum(1), worse.sum(1), np.where(reach, late, 0).sum(1),
                           hit.sum(0), lost.sum(0), worse.sum(0), np.where(reach, late, 0).sum(0),
@@ -463,6 +498,19 @@ def legs(label):
     return out[::-1]
 
 
+def merge(old, new):
+    """The rule of a run hit by two interruptions: 'via' wins, the same rule joins its positions, different rules are kept side by side."""
+    if old is None:
+        return new
+    if 'via' in (old[0], new[0]):
+        return 'via', ()
+    r = {}
+    for rule, pos in (old, new):
+        for k, q in (pos if rule == 'misto' else ((rule, pos),)):
+            r[k] = tuple(sorted(set(r.get(k, ())) | set(q)))
+    return next(iter(r.items())) if len(r) == 1 else ('misto', tuple(sorted(r.items())))
+
+
 def cut(t, rule, pos):
     """Pieces of a run that keep running; the first one keeps its id and the positions of its calls."""
     if rule == 'via':
@@ -470,14 +518,16 @@ def cut(t, rule, pos):
     if rule == 'salta':
         return [Trip(t.trip_id, t.route_id, t.mode, [StopCall(c.stop, c.arr, c.dep, CLOSED, CLOSED) if i in pos else c
                                                      for i, c in enumerate(t.stops)])]
+    r = dict(pos) if rule == 'misto' else {rule: pos}
+    skip, around, across = (set(r.get(k, ())) for k in ('salta', 'attorno', 'taglia'))
     parts, cur = [], []
     for i, c in enumerate(t.stops):
-        if rule == 'attorno' and i in pos:
+        if i in around:
             parts.append(cur)
             cur = []
             continue
-        cur.append(c)
-        if rule == 'taglia' and i in pos:
+        cur.append(StopCall(c.stop, c.arr, c.dep, CLOSED, CLOSED) if i in skip else c)
+        if i in across:
             parts.append(cur)
             cur = []
     parts = [p for p in (*parts, cur) if len(p) >= 2]

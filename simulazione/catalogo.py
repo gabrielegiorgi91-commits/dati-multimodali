@@ -3,7 +3,8 @@
   catalogo.py esegui RICHIESTA PROVA K RADICE OUT  -> G_modello_generale/src/catalogo.py
 Richiesta: {"descrizione", "prove": [{"nome", "giorno", "ora", "minuti", "raggio_m", "cambio_treni_s", "stazioni", "campione",
 "includi", "insieme", "controlli", "macchine"}]}; "campione" vuoto, niente "includi" e niente "insieme" = catalogo intero;
-"insieme": ["idA++idB", ...] = quei casi chiusi nello stesso momento."""
+"insieme": ["idA++idB", ...] = quei casi chiusi nello stesso momento; "linee": [id di linea] = linee intere ferme (casi "linea|<id>");
+"a_tappe": true = un caso alla volta con tutti i processi, prima le zone più colpite, con i tempi della risposta."""
 import json
 import subprocess
 import sys
@@ -28,6 +29,10 @@ else:
         c += ['--include', *p['includi']]
     if p.get('insieme'):
         c += ['--together', *p['insieme']]
+    if p.get('linee'):
+        c += ['--lines', *p['linee']]
+    if p.get('a_tappe'):
+        c += ['--stages']
     with open(out / 'log.txt', 'w', encoding='utf-8') as log:
         esito = subprocess.run([str(x) for x in c], cwd=radice, stdout=log, stderr=subprocess.STDOUT).returncode
     r = json.loads((out / 'corsa.json').read_text(encoding='utf-8')) if (out / 'corsa.json').exists() else {}

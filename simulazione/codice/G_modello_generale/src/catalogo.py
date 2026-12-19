@@ -12,6 +12,9 @@ A tram section served in one direction only has verso_unico = true.
 --sample stazione=5,strada=10 draws that many cases of each kind (a trial) instead of the whole catalogue;
 --include adds cases by id; --slice k/K takes one part of the catalogue, for K machines.
 --together idA++idB closes the cases idA and idB at once (tipo 'insieme', id 'insieme|idA++idB'): what the sum of the two rows misses.
+--lines adds whole lines not running (id 'linea|<route id>'), alone and for --together.
+--stages computes one case after the other, each with all the processes, the zones with more trips hit first, and writes
+in every row after how many seconds 50, 80, 90 and 100% of the answer was there (`tappe`).
 Output: casi.jsonl (what is interrupted), esiti.jsonl (Net.effect), zone.npz (counts per zone: `righe`), corsa.json."""
 from __future__ import annotations
 
@@ -98,7 +101,17 @@ def _case(x):
     return {**row, 'tipo': case['tipo']}, zones
 
 
-def run(net, cases, t, workers, check, out):
+def line_case(net, route, t0, t1):
+    """A whole line not running in the window."""
+    stops = sorted({c.stop for x in net.trips if x.route_id == route for c in x.stops if (t0 <= c.arr < t1 or t0 <= c.dep < t1) and c.stop in net.zone_of})
+    if not stops:
+        raise ValueError(f'line {route}: no run in the window at the stops of the zones')
+    S = net.base.stops
+    return dict(id=f'linea|{route}', tipo='linea', nome=route, inizio=t0, fine=t1, fermate=stops, linea=route,
+                lat=round(float(np.mean([S[s]['lat'] for s in stops])), 5), lon=round(float(np.mean([S[s]['lon'] for s in stops])), 5))
+
+
+def run(net, cases, t, workers, check, out, stages=False):
     global NET
     NET = net
     todo, rows, zones = [(c, t, check) for c in cases], [], []
@@ -109,7 +122,11 @@ def run(net, cases, t, workers, check, out):
                 zones.append(z)
                 f.write(json.dumps(r, ensure_ascii=False) + '\n')
                 f.flush()
-        if workers > 1 and 'fork' in mp.get_all_start_methods():
+        if stages:
+            for c in cases:
+                row, z = net.effect(ready(c), t, check=check, first=True, workers=workers)
+                keep([({**row, 'tipo': c['tipo']}, z)])
+        elif workers > 1 and 'fork' in mp.get_all_start_methods():
             with mp.get_context('fork').Pool(workers) as pool:
                 keep(pool.imap_unordered(_case, todo))
         else:
@@ -129,6 +146,8 @@ def main(argv=None):
     ap.add_argument('--sample', default='', help='kind=number,...')
     ap.add_argument('--include', nargs='*', default=[])
     ap.add_argument('--together', nargs='*', default=[], help='idA++idB: those cases closed at once')
+    ap.add_argument('--lines', nargs='*', default=[], help='route ids: whole lines not running')
+    ap.add_argument('--stages', action='store_true', help='one case at a time, most hit zones first, with the times of the answer')
     ap.add_argument('--slice', default='0/1')
     ap.add_argument('--seed', type=int, default=17)
     ap.add_argument('--check', type=int, default=0, help='zones not touched to recompute in each case')
@@ -142,7 +161,7 @@ def main(argv=None):
     every = catalogue(net, t, t + int(a.minutes * 60), a.seed)
     count = lambda cs: {k: sum(c['tipo'] == k for c in cs) for k in KINDS}
     cases, rnd = every, random.Random(a.seed)
-    if a.sample or a.include or a.together:
+    if a.sample or a.include or a.together or a.lines:
         want = {k: int(v) for k, v in (x.split('=') for x in a.sample.split(',') if x)}
         if set(want) - set(KINDS) or set(a.include) - {c['id'] for c in every}:
             ap.error('unknown kind or case id')
@@ -150,7 +169,9 @@ def main(argv=None):
         for k in KINDS:
             pool = [c for c in every if c['tipo'] == k and c['id'] not in a.include]
             cases += rnd.sample(pool, min(want.get(k, 0), len(pool)))
-        by = {c['id']: c for c in every}
+        lines = [line_case(net, r, t, t + int(a.minutes * 60)) for r in a.lines]
+        cases += lines
+        by = {c['id']: c for c in (*every, *lines)}
         for x in a.together:
             ids = x.split('++')
             if len(ids) < 2 or len(set(ids)) < len(ids) or set(ids) - set(by):
@@ -167,13 +188,14 @@ def main(argv=None):
         f.writelines(json.dumps(c, ensure_ascii=False) + '\n' for c in cases)
     rep = dict(giorno=a.date, partenza=t, minuti=a.minutes, raggio_m=a.radius, cambio_treni_s=a.rail_change, profilo_stazioni=a.station_profile, seme=a.seed,
                fetta=a.slice, catalogo=count(every), casi=count(cases), zone=net.Z, secondi_rete=round(time.time() - clock, 1))
-    if a.together:
-        rep['insieme'] = sum(c['tipo'] == 'insieme' for c in cases)
+    if a.together or a.lines:
+        rep.update(insieme=sum(c['tipo'] == 'insieme' for c in cases), linee=sum(c['tipo'] == 'linea' for c in cases))
+    rep['a_tappe'] = a.stages
     if not a.list:
         clock = time.time()
         net.set_before(t, matrix(net, t, a.workers))
         rep['secondi_base'], clock = round(time.time() - clock, 1), time.time()
-        rows = run(net, cases, t, a.workers, a.check, a.out)
+        rows = run(net, cases, t, a.workers, a.check, a.out, a.stages)
         rep.update(secondi_casi=round(time.time() - clock, 1), processi=a.workers, secondi_di_calcolo=round(sum(r['secondi'] for r in rows), 1),
                    anticipi=sum(r['anticipi'] for r in rows), controllate=sum(r['controllate'] for r in rows), diverse=sum(r['diverse'] for r in rows))
     (a.out / 'corsa.json').write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding='utf-8')
