@@ -1,0 +1,277 @@
+{
+ "descrizione": "Navette, secondo passo: metro B chiusa fra Cavour e Colosseo dalle 8 alle 10 di martedì 15/12/2026; 8 bus divisi a gruppi di 2 fra i quattro percorsi (cc Cavour-Colosseo, tc Termini-Colosseo, tm Termini-Circo Massimo, tp Termini-Piramide), tutte le ripartizioni tranne le quattro con 8 bus su un solo percorso, già calcolate nel primo passo; con l'ipotesi centrale di riempimento",
+ "giorno": "20261215",
+ "caso": "tratta|urban|metro|CAVOUR|COLOSSEO",
+ "ora": 8,
+ "minuti": 120,
+ "passo_min": 10,
+ "prove": [
+  "centrale"
+ ],
+ "persone_senza_limite": "centrale",
+ "budget_min": 280,
+ "navette": {
+  "nota": "Navette per la metro B chiusa fra Cavour e Colosseo. Fermate: quelle del 75 verso sud più vicine alle stazioni. Tempi fra le fermate: mediana delle corse del 75 nella finestra, usata nei due versi. Tutto il resto è ipotesi modificabile.",
+  "linea_dei_tempi": "urban:75",
+  "posti": 97,
+  "sosta_capolinea_min": 3,
+  "inizio_min_dopo": 15,
+  "percorsi": {
+   "Cavour-Colosseo": [
+    "urban:72063",
+    "urban:20389"
+   ],
+   "Termini-Colosseo": [
+    "urban:70240",
+    "urban:72063",
+    "urban:20389"
+   ],
+   "Termini-Circo Massimo": [
+    "urban:70240",
+    "urban:72063",
+    "urban:20389",
+    "urban:70747"
+   ],
+   "Termini-Piramide": [
+    "urban:70240",
+    "urban:72063",
+    "urban:20389",
+    "urban:70747",
+    "urban:70754"
+   ]
+  }
+ },
+ "ripartizioni": [
+  {
+   "nome": "cc0_tc0_tm2_tp6",
+   "bus": {
+    "Termini-Circo Massimo": 2,
+    "Termini-Piramide": 6
+   }
+  },
+  {
+   "nome": "cc0_tc0_tm4_tp4",
+   "bus": {
+    "Termini-Circo Massimo": 4,
+    "Termini-Piramide": 4
+   }
+  },
+  {
+   "nome": "cc0_tc0_tm6_tp2",
+   "bus": {
+    "Termini-Circo Massimo": 6,
+    "Termini-Piramide": 2
+   }
+  },
+  {
+   "nome": "cc0_tc2_tm0_tp6",
+   "bus": {
+    "Termini-Colosseo": 2,
+    "Termini-Piramide": 6
+   }
+  },
+  {
+   "nome": "cc0_tc2_tm2_tp4",
+   "bus": {
+    "Termini-Colosseo": 2,
+    "Termini-Circo Massimo": 2,
+    "Termini-Piramide": 4
+   }
+  },
+  {
+   "nome": "cc0_tc2_tm4_tp2",
+   "bus": {
+    "Termini-Colosseo": 2,
+    "Termini-Circo Massimo": 4,
+    "Termini-Piramide": 2
+   }
+  },
+  {
+   "nome": "cc0_tc2_tm6_tp0",
+   "bus": {
+    "Termini-Colosseo": 2,
+    "Termini-Circo Massimo": 6
+   }
+  },
+  {
+   "nome": "cc0_tc4_tm0_tp4",
+   "bus": {
+    "Termini-Colosseo": 4,
+    "Termini-Piramide": 4
+   }
+  },
+  {
+   "nome": "cc0_tc4_tm2_tp2",
+   "bus": {
+    "Termini-Colosseo": 4,
+    "Termini-Circo Massimo": 2,
+    "Termini-Piramide": 2
+   }
+  },
+  {
+   "nome": "cc0_tc4_tm4_tp0",
+   "bus": {
+    "Termini-Colosseo": 4,
+    "Termini-Circo Massimo": 4
+   }
+  },
+  {
+   "nome": "cc0_tc6_tm0_tp2",
+   "bus": {
+    "Termini-Colosseo": 6,
+    "Termini-Piramide": 2
+   }
+  },
+  {
+   "nome": "cc0_tc6_tm2_tp0",
+   "bus": {
+    "Termini-Colosseo": 6,
+    "Termini-Circo Massimo": 2
+   }
+  },
+  {
+   "nome": "cc2_tc0_tm0_tp6",
+   "bus": {
+    "Cavour-Colosseo": 2,
+    "Termini-Piramide": 6
+   }
+  },
+  {
+   "nome": "cc2_tc0_tm2_tp4",
+   "bus": {
+    "Cavour-Colosseo": 2,
+    "Termini-Circo Massimo": 2,
+    "Termini-Piramide": 4
+   }
+  },
+  {
+   "nome": "cc2_tc0_tm4_tp2",
+   "bus": {
+    "Cavour-Colosseo": 2,
+    "Termini-Circo Massimo": 4,
+    "Termini-Piramide": 2
+   }
+  },
+  {
+   "nome": "cc2_tc0_tm6_tp0",
+   "bus": {
+    "Cavour-Colosseo": 2,
+    "Termini-Circo Massimo": 6
+   }
+  },
+  {
+   "nome": "cc2_tc2_tm0_tp4",
+   "bus": {
+    "Cavour-Colosseo": 2,
+    "Termini-Colosseo": 2,
+    "Termini-Piramide": 4
+   }
+  },
+  {
+   "nome": "cc2_tc2_tm2_tp2",
+   "bus": {
+    "Cavour-Colosseo": 2,
+    "Termini-Colosseo": 2,
+    "Termini-Circo Massimo": 2,
+    "Termini-Piramide": 2
+   }
+  },
+  {
+   "nome": "cc2_tc2_tm4_tp0",
+   "bus": {
+    "Cavour-Colosseo": 2,
+    "Termini-Colosseo": 2,
+    "Termini-Circo Massimo": 4
+   }
+  },
+  {
+   "nome": "cc2_tc4_tm0_tp2",
+   "bus": {
+    "Cavour-Colosseo": 2,
+    "Termini-Colosseo": 4,
+    "Termini-Piramide": 2
+   }
+  },
+  {
+   "nome": "cc2_tc4_tm2_tp0",
+   "bus": {
+    "Cavour-Colosseo": 2,
+    "Termini-Colosseo": 4,
+    "Termini-Circo Massimo": 2
+   }
+  },
+  {
+   "nome": "cc2_tc6_tm0_tp0",
+   "bus": {
+    "Cavour-Colosseo": 2,
+    "Termini-Colosseo": 6
+   }
+  },
+  {
+   "nome": "cc4_tc0_tm0_tp4",
+   "bus": {
+    "Cavour-Colosseo": 4,
+    "Termini-Piramide": 4
+   }
+  },
+  {
+   "nome": "cc4_tc0_tm2_tp2",
+   "bus": {
+    "Cavour-Colosseo": 4,
+    "Termini-Circo Massimo": 2,
+    "Termini-Piramide": 2
+   }
+  },
+  {
+   "nome": "cc4_tc0_tm4_tp0",
+   "bus": {
+    "Cavour-Colosseo": 4,
+    "Termini-Circo Massimo": 4
+   }
+  },
+  {
+   "nome": "cc4_tc2_tm0_tp2",
+   "bus": {
+    "Cavour-Colosseo": 4,
+    "Termini-Colosseo": 2,
+    "Termini-Piramide": 2
+   }
+  },
+  {
+   "nome": "cc4_tc2_tm2_tp0",
+   "bus": {
+    "Cavour-Colosseo": 4,
+    "Termini-Colosseo": 2,
+    "Termini-Circo Massimo": 2
+   }
+  },
+  {
+   "nome": "cc4_tc4_tm0_tp0",
+   "bus": {
+    "Cavour-Colosseo": 4,
+    "Termini-Colosseo": 4
+   }
+  },
+  {
+   "nome": "cc6_tc0_tm0_tp2",
+   "bus": {
+    "Cavour-Colosseo": 6,
+    "Termini-Piramide": 2
+   }
+  },
+  {
+   "nome": "cc6_tc0_tm2_tp0",
+   "bus": {
+    "Cavour-Colosseo": 6,
+    "Termini-Circo Massimo": 2
+   }
+  },
+  {
+   "nome": "cc6_tc2_tm0_tp0",
+   "bus": {
+    "Cavour-Colosseo": 6,
+    "Termini-Colosseo": 2
+   }
+  }
+ ]
+}
