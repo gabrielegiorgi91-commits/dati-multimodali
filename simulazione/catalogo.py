@@ -4,7 +4,9 @@
 Richiesta: {"descrizione", "prove": [{"nome", "giorno", "ora", "minuti", "raggio_m", "cambio_treni_s", "stazioni", "campione",
 "includi", "insieme", "controlli", "macchine"}]}; "campione" vuoto, niente "includi" e niente "insieme" = catalogo intero;
 "insieme": ["idA++idB", ...] = quei casi chiusi nello stesso momento; "linee": [id di linea] = linee intere ferme (casi "linea|<id>");
-"a_tappe": true = un caso alla volta con tutti i processi, prima le zone più colpite, con i tempi della risposta."""
+"a_tappe": true = un caso alla volta con tutti i processi, prima le zone più colpite, con i tempi della risposta.
+"confronto_motori": true = non il catalogo ma il confronto fra il motore veloce e quello attuale (G_modello_generale/motore_veloce/confronto.py):
+gli stessi casi, da tutte le zone divise fra le macchine; "zone": N = solo le prime N zone di ogni macchina. Installa prima requisiti_veloce.txt (numba)."""
 import json
 import subprocess
 import sys
@@ -22,9 +24,13 @@ if azione == 'piano':
 else:
     p, k, radice, out = prove[int(sys.argv[3])], int(sys.argv[4]), Path(sys.argv[5]), Path(sys.argv[6])
     out.mkdir(parents=True, exist_ok=True)
-    c = [sys.executable, 'G_modello_generale/src/catalogo.py', '--date', p['giorno'], '--hour', p['ora'], '--minutes', p['minuti'], '--radius', p.get('raggio_m', 400),
+    motori = bool(p.get('confronto_motori'))
+    if motori:
+        subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', '-r', str(Path(__file__).with_name('requisiti_veloce.txt'))], check=True)
+    c = [sys.executable, 'G_modello_generale/motore_veloce/confronto.py' if motori else 'G_modello_generale/src/catalogo.py', '--date', p['giorno'], '--hour', p['ora'], '--minutes', p['minuti'], '--radius', p.get('raggio_m', 400),
          '--rail-change', p.get('cambio_treni_s', 300), '--station-profile', p.get('stazioni', 'centrale'), '--slice', f"{k}/{p.get('macchine', 1)}",
-         '--check', p.get('controlli', 0), '--sample=' + p.get('campione', ''), '--out', out.resolve()]
+         '--sample=' + p.get('campione', ''), '--out', out.resolve()]
+    c += ['--zones', p.get('zone', 0)] if motori else ['--check', p.get('controlli', 0)]
     if p.get('includi'):
         c += ['--include', *p['includi']]
     if p.get('insieme'):
@@ -37,5 +43,6 @@ else:
         esito = subprocess.run([str(x) for x in c], cwd=radice, stdout=log, stderr=subprocess.STDOUT).returncode
     r = json.loads((out / 'corsa.json').read_text(encoding='utf-8')) if (out / 'corsa.json').exists() else {}
     print(f"prova {p['nome']}, fetta {k}:", 'riuscita' if esito == 0 else 'NON RIUSCITA (dettagli nel pacchetto cifrato)',
-          {x: r.get(x) for x in ('casi', 'secondi_base', 'secondi_casi', 'secondi_di_calcolo', 'anticipi', 'diverse')})
+          {x: r.get(x) for x in (('compilato', 'zone_di_partenza', 'ricerche', 'confronti', 'arrivi_diversi', 'percorsi_diversi', 'secondi_attuale', 'secondi_nuovo', 'secondi_confronto')
+                                 if motori else ('casi', 'secondi_base', 'secondi_casi', 'secondi_di_calcolo', 'anticipi', 'diverse'))})
     raise SystemExit(esito)
