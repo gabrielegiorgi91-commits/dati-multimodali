@@ -1,0 +1,47 @@
+{
+ "descrizione": "Due interruzioni insieme: 12 coppie di casi del catalogo del 18/12 (martedì 15/12/2026, ore 8, 2 ore, 400 m, 5 minuti di cambio) chiuse nello stesso momento, da confrontare con la somma delle due righe del catalogo. Gruppi: vicine = la seconda chiude una via usata al posto della prima; stessa_linea = due tratte lontane della stessa metro; lontane = zone e linee diverse. Coppie scelte a mano con questo criterio, non estratte a caso. I due casi singoli sono un controllo: devono ridare i numeri del catalogo.",
+ "gruppi": {
+  "tratta|urban|metro|CAVOUR|COLOSSEO++tratta|urban|metro|REPUBBLICA|TERMINI": "vicine",
+  "tratta|urban|metro|CAVOUR|COLOSSEO++strada|0,-1": "vicine",
+  "tratta|urban|metro|CAVOUR|COLOSSEO++stazione|urban|metro|COLOSSEOFORIIMPERIALI": "vicine",
+  "tratta|urban|metro|BARBERINI|SPAGNA++tratta|urban|metro|CAVOUR|COLOSSEO": "vicine",
+  "strada|11,-7++stazione|urban|metro|ANAGNINA": "vicine",
+  "tratta|urban|metro|CAVOUR|COLOSSEO++tratta|urban|metro|EURFERMI|EURPALASPORT": "stessa_linea",
+  "tratta|urban|metro|CAVOUR|COLOSSEO++tratta|urban|metro|BOLOGNA|POLICLINICO": "stessa_linea",
+  "tratta|urban|metro|BARBERINI|SPAGNA++tratta|urban|metro|CIPRO|VALLEAURELIA": "stessa_linea",
+  "tratta|urban|metro|CAVOUR|COLOSSEO++strada|-6,0": "lontane",
+  "tratta|urban|metro|CAVOUR|COLOSSEO++tratta|cotral_rail|rail|DUEPONTI|GROTTAROSSA": "lontane",
+  "strada|11,-7++strada|-7,13": "lontane",
+  "tratta|cotral_rail|rail|TORDIVALLE|VITINIA++tratta|trenitalia|rail|APPIANO|ROMABALDUINA": "lontane"
+ },
+ "prove": [
+  {
+   "nome": "mar_8_coppie",
+   "giorno": "20261215",
+   "ora": 8,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 2,
+   "includi": [
+    "tratta|urban|metro|CAVOUR|COLOSSEO",
+    "strada|0,-1"
+   ],
+   "insieme": [
+    "tratta|urban|metro|CAVOUR|COLOSSEO++tratta|urban|metro|REPUBBLICA|TERMINI",
+    "tratta|urban|metro|CAVOUR|COLOSSEO++strada|0,-1",
+    "tratta|urban|metro|CAVOUR|COLOSSEO++stazione|urban|metro|COLOSSEOFORIIMPERIALI",
+    "tratta|urban|metro|BARBERINI|SPAGNA++tratta|urban|metro|CAVOUR|COLOSSEO",
+    "strada|11,-7++stazione|urban|metro|ANAGNINA",
+    "tratta|urban|metro|CAVOUR|COLOSSEO++tratta|urban|metro|EURFERMI|EURPALASPORT",
+    "tratta|urban|metro|CAVOUR|COLOSSEO++tratta|urban|metro|BOLOGNA|POLICLINICO",
+    "tratta|urban|metro|BARBERINI|SPAGNA++tratta|urban|metro|CIPRO|VALLEAURELIA",
+    "tratta|urban|metro|CAVOUR|COLOSSEO++strada|-6,0",
+    "tratta|urban|metro|CAVOUR|COLOSSEO++tratta|cotral_rail|rail|DUEPONTI|GROTTAROSSA",
+    "strada|11,-7++strada|-7,13",
+    "tratta|cotral_rail|rail|TORDIVALLE|VITINIA++tratta|trenitalia|rail|APPIANO|ROMABALDUINA"
+   ]
+  }
+ ]
+}
