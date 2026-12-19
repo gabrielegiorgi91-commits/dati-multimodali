@@ -2,7 +2,8 @@
   catalogo.py piano RICHIESTA                     -> nome e matrice per GitHub Actions (una riga per prova e fetta)
   catalogo.py esegui RICHIESTA PROVA K RADICE OUT  -> G_modello_generale/src/catalogo.py
 Richiesta: {"descrizione", "prove": [{"nome", "giorno", "ora", "minuti", "raggio_m", "cambio_treni_s", "stazioni", "campione",
-"includi", "controlli", "macchine"}]}; "campione" vuoto e niente "includi" = catalogo intero."""
+"includi", "insieme", "controlli", "macchine"}]}; "campione" vuoto, niente "includi" e niente "insieme" = catalogo intero;
+"insieme": ["idA++idB", ...] = quei casi chiusi nello stesso momento."""
 import json
 import subprocess
 import sys
@@ -25,6 +26,8 @@ else:
          '--check', p.get('controlli', 0), '--sample=' + p.get('campione', ''), '--out', out.resolve()]
     if p.get('includi'):
         c += ['--include', *p['includi']]
+    if p.get('insieme'):
+        c += ['--together', *p['insieme']]
     with open(out / 'log.txt', 'w', encoding='utf-8') as log:
         esito = subprocess.run([str(x) for x in c], cwd=radice, stdout=log, stderr=subprocess.STDOUT).returncode
     r = json.loads((out / 'corsa.json').read_text(encoding='utf-8')) if (out / 'corsa.json').exists() else {}

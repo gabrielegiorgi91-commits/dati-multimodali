@@ -214,9 +214,25 @@ class Net:
         return self.before[t]
 
     # ------------------------------------------------------------------ one interruption
-    def apply(self, case):
-        """(network with the interruption, {run index: (rule, positions)}). Rules: 'salta' the vehicle does
-        not serve those calls; 'taglia' nobody rides across position p -> p + 1; 'via' the run is not there."""
+    def hits_of(self, case):
+        """{run index: (rule, positions)} of one interruption. Rules: 'salta' the vehicle does not serve those
+        calls; 'taglia' nobody rides across position p -> p + 1; 'via' the run is not there; 'attorno' a tram
+        does not pass there. 'insieme' = several interruptions at once (case['parti']): a run hit by more than
+        one keeps the union of the positions; two different rules on the same run are not handled (error)."""
+        if case['tipo'] == 'insieme':
+            hits = {}
+            for part in case['parti']:
+                for k, (rule, pos) in self.hits_of(part).items():
+                    old = hits.get(k)
+                    if old is None:
+                        hits[k] = (rule, pos)
+                    elif 'via' in (rule, old[0]):
+                        hits[k] = ('via', ())
+                    elif rule == old[0]:
+                        hits[k] = (rule, tuple(sorted(set(old[1]) | set(pos))))
+                    else:
+                        raise ValueError(f"{case['id']}: run {self.trips[k].trip_id} hit by two different rules ({old[0]}, {rule})")
+            return dict(sorted(hits.items()))
         t0, t1 = case['inizio'], case['fine']
         inside = lambda c: t0 <= c.arr < t1 or t0 <= c.dep < t1
         stops, kind, hits = set(case.get('fermate', ())), case['tipo'], {}
@@ -245,6 +261,11 @@ class Net:
                 p = tuple(i for i, c in enumerate(t.stops) if c.stop in stops and inside(c))
                 if p:
                     hits[k] = ('attorno' if kind == 'strada' and t.mode == 'tram' else 'salta', p)
+        return hits
+
+    def apply(self, case):
+        """(network with the interruption, {run index: (rule, positions)}); the rules are in hits_of."""
+        hits = self.hits_of(case)
         n = Network()
         n.stops, n.foot = self.base.stops, self.foot
         n.trips, touched = list(self.trips), set()

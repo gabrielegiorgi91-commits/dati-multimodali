@@ -11,6 +11,7 @@ A tram section served in one direction only has verso_unico = true.
 
 --sample stazione=5,strada=10 draws that many cases of each kind (a trial) instead of the whole catalogue;
 --include adds cases by id; --slice k/K takes one part of the catalogue, for K machines.
+--together idA++idB closes the cases idA and idB at once (tipo 'insieme', id 'insieme|idA++idB'): what the sum of the two rows misses.
 Output: casi.jsonl (what is interrupted), esiti.jsonl (Net.effect), zone.npz (counts per zone: `righe`), corsa.json."""
 from __future__ import annotations
 
@@ -127,6 +128,7 @@ def main(argv=None):
     ap.add_argument('--station-profile', choices=('veloce', 'centrale', 'lento'), default='centrale')
     ap.add_argument('--sample', default='', help='kind=number,...')
     ap.add_argument('--include', nargs='*', default=[])
+    ap.add_argument('--together', nargs='*', default=[], help='idA++idB: those cases closed at once')
     ap.add_argument('--slice', default='0/1')
     ap.add_argument('--seed', type=int, default=17)
     ap.add_argument('--check', type=int, default=0, help='zones not touched to recompute in each case')
@@ -140,7 +142,7 @@ def main(argv=None):
     every = catalogue(net, t, t + int(a.minutes * 60), a.seed)
     count = lambda cs: {k: sum(c['tipo'] == k for c in cs) for k in KINDS}
     cases, rnd = every, random.Random(a.seed)
-    if a.sample or a.include:
+    if a.sample or a.include or a.together:
         want = {k: int(v) for k, v in (x.split('=') for x in a.sample.split(',') if x)}
         if set(want) - set(KINDS) or set(a.include) - {c['id'] for c in every}:
             ap.error('unknown kind or case id')
@@ -148,6 +150,15 @@ def main(argv=None):
         for k in KINDS:
             pool = [c for c in every if c['tipo'] == k and c['id'] not in a.include]
             cases += rnd.sample(pool, min(want.get(k, 0), len(pool)))
+        by = {c['id']: c for c in every}
+        for x in a.together:
+            ids = x.split('++')
+            if len(ids) < 2 or len(set(ids)) < len(ids) or set(ids) - set(by):
+                ap.error(f'--together {x}: at least two different case ids of this catalogue')
+            parts = [by[i] for i in ids]
+            cases.append(dict(id='insieme|' + x, tipo='insieme', nome=' + '.join(c['nome'] for c in parts), inizio=t, fine=t + int(a.minutes * 60),
+                              fermate=sorted({s for c in parts for s in c['fermate']}), lat=round(float(np.mean([c['lat'] for c in parts])), 5),
+                              lon=round(float(np.mean([c['lon'] for c in parts])), 5), parti=parts))
     cases = sorted(cases, key=lambda c: c['id'])
     rnd.shuffle(cases)                                     # every slice gets a mix of heavy and light cases
     k, K = map(int, a.slice.split('/'))
@@ -156,6 +167,8 @@ def main(argv=None):
         f.writelines(json.dumps(c, ensure_ascii=False) + '\n' for c in cases)
     rep = dict(giorno=a.date, partenza=t, minuti=a.minutes, raggio_m=a.radius, cambio_treni_s=a.rail_change, profilo_stazioni=a.station_profile, seme=a.seed,
                fetta=a.slice, catalogo=count(every), casi=count(cases), zone=net.Z, secondi_rete=round(time.time() - clock, 1))
+    if a.together:
+        rep['insieme'] = sum(c['tipo'] == 'insieme' for c in cases)
     if not a.list:
         clock = time.time()
         net.set_before(t, matrix(net, t, a.workers))

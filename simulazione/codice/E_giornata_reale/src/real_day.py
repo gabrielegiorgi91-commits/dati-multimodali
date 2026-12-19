@@ -135,7 +135,7 @@ STATIC = Path.home() / 'disd_data' / 'static'
 # it is the one used; D_previsione/src/passaggi_modi.py brings to it the positions with the old ids.
 COTRAL_VERSION = {'20261202': '20261203', '20261204': '20261205', '20261207': '20261208',
                   '20261209': '20261210', '20261211': '20261212', '20261214': '20261215',
-                  '20261216': '20261217'}
+                  '20261216': '20261217', '20261218': '20261219'}
 # Cotral railways: collected from 3/12; its calendar covers 2/12 too (321 trips, as on 12/11).
 FERRO_VERSION = {'20261202': '20261203'}
 # Services to leave out although the calendar of the file says they run. 8/12/2026 (Tuesday, public
