@@ -17,6 +17,12 @@ Regola        chi sale prima ha il posto. Si procede per ora di partenza. A ogni
               i tratti nuovi; un tratto pieno si chiude (nessun altro lo attraversa) e chi è rimasto fuori cerca di
               nuovo. È una soluzione ammissibile costruita con questa regola, non l'ottimo.
 Con `--prova nessuna` i posti non hanno limite: è il calcolo del catalogo, ripetuto per ogni partenza (confronto).
+Navette       con `--shuttles FILE --allocation "Percorso=4,Altro=2"` si aggiungono bus sostitutivi alla rete con
+              l'interruzione (non a quella normale). Il file dà i percorsi (fermate esistenti), i posti, la sosta al
+              capolinea e dopo quanti minuti partono; i tempi fra le fermate sono la mediana delle corse di una linea
+              esistente nella finestra, usata nei due versi. Con n bus su un percorso parte una corsa da ogni
+              capolinea ogni (2 × (tempo + sosta)) / n minuti: metà dei bus comincia da ogni capolinea. Le navette
+              partono vuote. Il totale dei minuti persi è lo stesso del modello: qui si sceglie solo dove mettere i bus.
 Limiti: le persone già a bordo non si muovono; i viaggi colpiti pesano tutti uguale; mezzi in orario; un tratto chiuso
 è chiuso anche per chi lo faceva già nel viaggio normale.
 Una corsa lunga si può fermare e riprendere: con `--budget` si ferma dopo la partenza in corso quando il tempo è finito e
@@ -42,10 +48,12 @@ QUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(QUI.parent / 'src'))
 import generale as g  # noqa: E402
 from generale import AFTER, WORSE, Net, feed, legs, rd  # noqa: E402
-from network import Network, Trip  # noqa: E402
+from network import Network, StopCall, Trip  # noqa: E402
 
 SEP = '#@'                       # pezzo di una corsa tagliata: id della corsa + SEP + posizione della prima fermata
 NET = RT = SEC = None
+SHUTTLES = ()                    # runs that exist only with the interruption
+SHUTTLE_SEATS = 0
 
 
 # ------------------------------------------------------------------ posti e riempimento
@@ -70,6 +78,9 @@ def seats(net, date, hyp):
     cap, fill, src = np.zeros(len(net.trips)), np.zeros(len(net.trips)), {}
     for k, t in enumerate(net.trips):
         fd, rid = t.route_id.split(':', 1)
+        if fd == 'navetta':
+            cap[k], fill[k], src[net.lines[k]] = SHUTTLE_SEATS, 0.0, 'navetta vuota'
+            continue
         if fd == 'urban':
             c, s = (L.posti.get(rid), 'linea') if rid in L.index else (None, '')
             f = h.metro if t.mode == 'metro' else float(bus_fill[rid]) if rid in bus_fill.index else no_data
@@ -116,14 +127,53 @@ def cut_network(net, hits):
     n.trips += extra
     n.boardings = dict(net.base.boardings)
     new = defaultdict(list)
+    for k in SHUTTLES:
+        touched |= {c.stop for c in net.trips[k].stops}
     for s in touched:
         new[s] = [b for b in net.base.boardings.get(s, ()) if b[0] not in hits]
-    for k in [*hits, *range(first, len(n.trips))]:
+    for k in [*hits, *(k for k in SHUTTLES if k not in hits), *range(first, len(n.trips))]:
         for p, c in enumerate(n.trips[k].stops[:-1]):
             if c.pickup == 0:
                 new[c.stop].append((k, p, c.dep))
     n.boardings.update(new)
     return n
+
+
+def add_shuttles(net, cfg, alloc, t0, t1):
+    """Adds the shuttle runs to net.trips (not to the network without interruptions). Returns their indices and a
+    description of each route. alloc: {route name: number of buses}."""
+    like = [t for t in net.trips if t.route_id == cfg['linea_dei_tempi']]
+    out, info, lay = [], {}, int(cfg['sosta_capolinea_min'] * 60)
+    for name, n in alloc.items():
+        if not n:
+            continue
+        stops, hop = cfg['percorsi'][name], []
+        for x, y in zip(stops, stops[1:]):
+            d = []
+            for t in like:
+                s = [c.stop for c in t.stops]
+                if x in s and y in s and s.index(x) < s.index(y) and t0 <= t.stops[s.index(x)].dep < t1:
+                    d.append(t.stops[s.index(y)].arr - t.stops[s.index(x)].dep)
+            if not d:
+                raise SystemExit(f'no run of {cfg["linea_dei_tempi"]} between {x} and {y} in the window')
+            hop.append(int(np.median(d)))
+        cycle = 2 * (sum(hop) + lay)
+        head, runs = cycle / n, 0
+        for way, (ss, hh) in enumerate(((stops, hop), (stops[::-1], hop[::-1]))):
+            m = 0
+            while (dep := int(t0 + cfg['inizio_min_dopo'] * 60 + m * head)) < t1:
+                calls, at = [], dep
+                for i, s in enumerate(ss):
+                    calls.append(StopCall(s, at, at, 0, 0))
+                    at += hh[i] if i < len(hh) else 0
+                net.trips.append(Trip(f'navetta:{name}:{way}:{m}', f'navetta:{name}', like[0].mode, calls))
+                net.trip_index[net.trips[-1].trip_id] = len(net.trips) - 1
+                net.lines.append(f'navetta:{name}')
+                out.append(len(net.trips) - 1)
+                m, runs = m + 1, runs + 1
+        net.names[f'navetta:{name}'] = f'navetta {name}'
+        info[name] = dict(bus=n, fermate=[net.base.stops[s]['name'] for s in stops], secondi_fra_le_fermate=hop, minuti_del_giro=round(cycle / 60, 1), una_corsa_ogni_minuti=round(head / 60, 1), corse=runs)
+    return tuple(out), info
 
 
 def sections(net):
@@ -191,7 +241,7 @@ def pool_map(fn, todo, workers):
 
 # ------------------------------------------------------------------ la prova
 def main(argv=None):
-    global NET, RT, HITS, SEC
+    global NET, RT, HITS, SEC, SHUTTLES, SHUTTLE_SEATS
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--date', required=True)
     ap.add_argument('--cases', type=Path, help='casi.jsonl of the catalogue; without it the case is built again (--hour, --minutes)')
@@ -204,6 +254,8 @@ def main(argv=None):
     ap.add_argument('--fill', default='', help="column used for the people on the cut trains when --prova is 'nessuna'")
     ap.add_argument('--sample', type=float, default=1.0, help='share of the origin zones (tests): people and seats scale with it')
     ap.add_argument('--departures', type=int, default=0, help='only the first departures (tests)')
+    ap.add_argument('--shuttles', type=Path, help='file of the shuttle routes and hypotheses')
+    ap.add_argument('--allocation', default='', help='buses for each route: "Name=4,Other=2"; empty = no shuttle')
     ap.add_argument('--rounds', type=int, default=40)
     ap.add_argument('--budget', type=float, default=0, help='minutes: stop after the departure in progress when they are over')
     ap.add_argument('--resume', type=Path, help='folder with the stato.pkl of a run that stopped')
@@ -224,21 +276,27 @@ def main(argv=None):
         every = catalogo.catalogue(net, int(a.hour * 3600), int(a.hour * 3600 + a.minutes * 60), a.seed)
     case = next(c for c in every if c['id'] == a.case)
     case = {**case, 'fermate': set(case['fermate']), 'coppie': {tuple(p) for p in case.get('coppie', ())}}
-    cap, fill, src = seats(net, a.date, hyp)
-    SEC = sections(net)
-    free = cap * (1 - fill) * a.sample if limit else np.full(len(cap), np.inf)
     _, HITS = net.apply(case)
     if any(r not in ('via', 'taglia') for r, _ in HITS.values()):
         raise SystemExit('only cases that cut or cancel runs (tratta, corsa, linea)')
+    alloc, shuttle_info = {}, {}
+    if a.shuttles and a.allocation.strip():
+        cfg = json.loads(a.shuttles.read_text(encoding='utf-8'))
+        alloc = {x.split('=')[0].strip(): int(x.split('=')[1]) for x in a.allocation.split(',')}
+        SHUTTLE_SEATS = float(cfg['posti'])
+        SHUTTLES, shuttle_info = add_shuttles(net, cfg, alloc, case['inizio'], case['fine'])
+    cap, fill, src = seats(net, a.date, hyp)
+    SEC = sections(net)
+    free = cap * (1 - fill) * a.sample if limit else np.full(len(cap), np.inf)
     people = float(hyp.metro if net.trips[next(iter(HITS))].mode == 'metro' else hyp.treno) / 100 * sum(cap[k] for k in HITS) * a.sample
     rnd = np.random.default_rng(a.seed)
     zones = np.sort(rnd.choice(net.Z, max(1, round(net.Z * a.sample)), replace=False)) if a.sample < 1 else np.arange(net.Z)
     every_time = list(range(case['inizio'], case['fine'], a.step * 60))
     times = every_time[:a.departures or None]       # a test with fewer departures is the beginning of the whole run
     rep = dict(caso=case['id'], nome=case['nome'], giorno=a.date, prova=a.prova, ipotesi=hyp.to_dict(), partenze=[f'{t // 3600}:{t // 60 % 60:02}' for t in times], campione=a.sample,
-               zone=len(zones), corse_tagliate=len(HITS), persone=round(people, 1), secondi_rete=round(time.time() - clock, 1))
+               zone=len(zones), corse_tagliate=len(HITS), navette=shuttle_info, persone=round(people, 1), secondi_rete=round(time.time() - clock, 1))
 
-    key = dict(caso=case['id'], giorno=a.date, prova=a.prova, ipotesi=hyp.to_dict(), campione=a.sample, partenze=times, seme=a.seed, giri=a.rounds)
+    key = dict(caso=case['id'], giorno=a.date, prova=a.prova, navette=shuttle_info, ipotesi=hyp.to_dict(), campione=a.sample, partenze=times, seme=a.seed, giri=a.rounds)
     old = pickle.loads((a.resume / 'stato.pkl').read_bytes()) if a.resume and (a.resume / 'stato.pkl').exists() else None
     if old and json.dumps(old['key'], sort_keys=True, default=str) != json.dumps(key, sort_keys=True, default=str):
         raise SystemExit('the state to resume from belongs to another run')
@@ -326,10 +384,12 @@ def main(argv=None):
                gruppi=len(A), arrivano=int(ok.sum()), isolati=int((a1 == -1).sum()), senza_posto=int((a1 == -2).sum()), con_tratti_nuovi=sum(s['con_tratti_nuovi'] for s in per_time),
                persone_arrivano=round(float(w[ok].sum()), 1), persone_isolate=round(float(w[a1 == -1].sum()), 1), persone_senza_posto=round(float(w[a1 == -2].sum()), 1),
                minuti_medi=round(float((late * w[ok]).sum() / w[ok].sum()), 2), minuti_mediana=round(cdf(.5), 2), minuti_p90=round(cdf(.9), 2),
-               minuti_persona_totali=round(float((late * w[ok]).sum()), 1), secondi_totali_non_pesati=int((a1 - a0)[ok].sum()),
+               minuti_persona_totali=round(float((late * w[ok]).sum()), 1), minuti_persona_con_chi_non_arriva_a_3_ore=round(float((late * w[ok]).sum() + ((A[:, 0] + AFTER - a0)[~ok] / 60 * w[~ok]).sum()), 1), secondi_totali_non_pesati=int((a1 - a0)[ok].sum()),
                persone_oltre_5_minuti=round(float(w[ok][late * 60 > WORSE].sum()), 1), persone_rimandate=round(float(w[tr > 0].sum()), 1),
                corse_con_tratti_pieni=len(closed), tratti_pieni=sum(map(len, closed.values())),
                anticipi=int((late < 0).sum()), secondi_totali=round(sum(s['secondi'] for s in per_time), 1))
+    rep['navette_carico'] = {net.names[l]: dict(saliti=round(used.get(l, 0.0), 1), carico_massimo_su_posti=round(max((float(load[k].max()) / (cap[k] * a.sample) for k in SHUTTLES if net.lines[k] == l and k in load), default=0.0), 3),
+                                               corse_usate=sum(1 for k in SHUTTLES if net.lines[k] == l and k in load)) for l in sorted({net.lines[k] for k in SHUTTLES})}
     lines = pd.DataFrame([dict(linea=net.names.get(l, l), saliti_su_tratti_nuovi=round(used[l], 1), rimandati=round(turned.get(l, 0), 1), riempimento=src.get(l, '')) for l in sorted(used, key=used.get, reverse=True)])
     full_runs = defaultdict(int)
     for k in closed:
@@ -341,7 +401,7 @@ def main(argv=None):
     (a.out / 'riepilogo.json').write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding='utf-8')
     print(json.dumps({k: v for k, v in rep.items() if k not in ('per_partenza', 'ipotesi')}, ensure_ascii=False))
     print(lines.head(15).to_string(index=False))
-    if rep['anticipi'] or top > 1 + 1e-6:
+    if (rep['anticipi'] and not SHUTTLES) or top > 1 + 1e-6:      # with shuttles a trip may become faster than normal
         raise SystemExit('ERROR: an interruption made something faster, or a section holds more people than its free seats')
 
 

@@ -1,5 +1,5 @@
 # Prova con i mezzi che si riempiono (simulazione/codice/G_modello_generale/capienza/prova_capienza.py).
-# Si avvia aggiungendo simulazione/capienza/<nome>.json su main (o a mano con il nome). Una macchina per prova.
+# Si avvia aggiungendo simulazione/capienza/<nome>.json su main (o a mano con il nome). Una macchina per prova e per ripartizione delle navette.
 # Ogni prova ha due parti: la seconda riprende dallo stato della prima se il tempo non è bastato.
 # Ingressi e risultati cifrati come in catalogo.yml; nel log solo esiti e tempi.
 name: capienza
@@ -38,6 +38,7 @@ jobs:
     timeout-minutes: 345
     strategy:
       fail-fast: false
+      max-parallel: 18          # 20 lavori contemporanei per account: ne restano liberi per la raccolta
       matrix:
         include: ${{ fromJSON(needs.piano.outputs.matrice) }}
     env:
@@ -52,7 +53,7 @@ jobs:
         timeout-minutes: 15
         run: bash simulazione/ingressi_rete.sh "$RUNNER_TEMP/radice" "${{ matrix.giorno }}"
       - name: Calcolo, prima parte
-        run: python simulazione/capienza.py esegui "$RICHIESTA" "${{ matrix.k }}" "$RUNNER_TEMP/radice" "$RUNNER_TEMP/out"
+        run: python simulazione/capienza.py esegui "$RICHIESTA" "${{ matrix.k }}" "${{ matrix.a }}" "$RUNNER_TEMP/radice" "$RUNNER_TEMP/out"
       - name: Cifratura dell'esito
         if: always()
         run: |
@@ -63,7 +64,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: parte1-${{ matrix.prova }}
+          name: parte1-${{ matrix.nome }}
           path: ${{ runner.temp }}/up/parte.tar.enc
           retention-days: 3
   continua:
@@ -73,6 +74,7 @@ jobs:
     timeout-minutes: 345
     strategy:
       fail-fast: false
+      max-parallel: 18          # 20 lavori contemporanei per account: ne restano liberi per la raccolta
       matrix:
         include: ${{ fromJSON(needs.piano.outputs.matrice) }}
     env:
@@ -81,7 +83,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: "parte1-${{ matrix.prova }}", path: "${{ runner.temp }}/scaricata" }
+        with: { name: "parte1-${{ matrix.nome }}", path: "${{ runner.temp }}/scaricata" }
       - name: Stato della prima parte
         id: s
         run: |
@@ -99,7 +101,7 @@ jobs:
         timeout-minutes: 15
         run: bash simulazione/ingressi_rete.sh "$RUNNER_TEMP/radice" "${{ matrix.giorno }}"
       - name: Calcolo, seconda parte (solo se serve)
-        run: python3 simulazione/capienza.py continua "$RICHIESTA" "${{ matrix.k }}" "$RUNNER_TEMP/radice" "$RUNNER_TEMP/out" "$RUNNER_TEMP/prima"
+        run: python3 simulazione/capienza.py continua "$RICHIESTA" "${{ matrix.k }}" "${{ matrix.a }}" "$RUNNER_TEMP/radice" "$RUNNER_TEMP/out" "$RUNNER_TEMP/prima"
       - name: Cifratura dell'esito
         if: always()
         run: |
@@ -111,7 +113,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: esito-${{ matrix.prova }}
+          name: esito-${{ matrix.nome }}
           path: ${{ runner.temp }}/up/esito.tar.enc
           retention-days: 3
   unisci:
