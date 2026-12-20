@@ -27,6 +27,7 @@ Limiti: le persone già a bordo non si muovono; i viaggi colpiti pesano tutti ug
 è chiuso anche per chi lo faceva già nel viaggio normale.
 Una corsa lunga si può fermare e riprendere: con `--budget` si ferma dopo la partenza in corso quando il tempo è finito e
 scrive lo stato (stato.pkl) insieme all'esito delle partenze fatte; con `--resume` riparte da lì e dà lo stesso risultato.
+Con `--engine veloce` le ricerche le fa il motore veloce (G_modello_generale/motore_veloce, serve numba): stessi numeri, prima.
 Uscita: riepilogo.json, linee.csv, gruppi.npz, stato.pkl."""
 from __future__ import annotations
 
@@ -216,18 +217,18 @@ def _search(x):
     """Arrival and rides (run, boarding and alighting position on the whole run) of zone i towards the zones js."""
     i, t, js = x
     arr, lab = NET.search(RT, i, t)
+    fast = hasattr(NET, 'rides_of')                 # the fast engine gives the rides without writing the legs
     out = []
     for j in js:
         rides = []
         if arr[j] >= 0:
-            for leg in legs(lab[j]):
-                if leg['type'] == 'ride':
-                    tid = leg['trip_id']
-                    k, off = NET.trip_index.get(tid), 0
-                    if k is None:
-                        base, _, o = tid.rpartition(SEP)
-                        k, off = NET.trip_index[base], int(o)
-                    rides.append((k, off + leg['board_pos'], off + leg['alight_pos'], leg['departure']))
+            for tid, b, e, dep in (NET.rides_of(lab, j) if fast else
+                                   [(leg['trip_id'], leg['board_pos'], leg['alight_pos'], leg['departure']) for leg in legs(lab[j]) if leg['type'] == 'ride']):
+                k, off = NET.trip_index.get(tid), 0
+                if k is None:
+                    base, _, o = tid.rpartition(SEP)
+                    k, off = NET.trip_index[base], int(o)
+                rides.append((k, off + b, off + e, dep))
         out.append((j, int(arr[j]), rides))
     return i, out
 
@@ -261,6 +262,7 @@ def main(argv=None):
     ap.add_argument('--resume', type=Path, help='folder with the stato.pkl of a run that stopped')
     ap.add_argument('--seed', type=int, default=17)
     ap.add_argument('--workers', type=int, default=os.cpu_count())
+    ap.add_argument('--engine', choices=('attuale', 'veloce'), default='attuale')
     ap.add_argument('--out', type=Path, required=True)
     a = ap.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
@@ -268,7 +270,11 @@ def main(argv=None):
     H = pd.read_csv(a.hypotheses).set_index('voce').drop(columns='nota')
     limit = a.prova != 'nessuna'
     hyp = H[a.prova if limit else (a.fill or H.columns[0])]
-    net = NET = Net.load(a.date)
+    cls = Net
+    if a.engine == 'veloce':
+        sys.path.insert(0, str(QUI.parent / 'motore_veloce'))
+        from generale_veloce import NetVeloce as cls
+    net = NET = cls.load(a.date)
     if a.cases:
         every = map(json.loads, open(a.cases, encoding='utf-8'))
     else:
@@ -293,7 +299,7 @@ def main(argv=None):
     zones = np.sort(rnd.choice(net.Z, max(1, round(net.Z * a.sample)), replace=False)) if a.sample < 1 else np.arange(net.Z)
     every_time = list(range(case['inizio'], case['fine'], a.step * 60))
     times = every_time[:a.departures or None]       # a test with fewer departures is the beginning of the whole run
-    rep = dict(caso=case['id'], nome=case['nome'], giorno=a.date, prova=a.prova, ipotesi=hyp.to_dict(), partenze=[f'{t // 3600}:{t // 60 % 60:02}' for t in times], campione=a.sample,
+    rep = dict(caso=case['id'], nome=case['nome'], giorno=a.date, motore=a.engine, prova=a.prova, ipotesi=hyp.to_dict(), partenze=[f'{t // 3600}:{t // 60 % 60:02}' for t in times], campione=a.sample,
                zone=len(zones), corse_tagliate=len(HITS), navette=shuttle_info, persone=round(people, 1), secondi_rete=round(time.time() - clock, 1))
 
     key = dict(caso=case['id'], giorno=a.date, prova=a.prova, navette=shuttle_info, ipotesi=hyp.to_dict(), campione=a.sample, partenze=times, seme=a.seed, giri=a.rounds)
@@ -328,6 +334,8 @@ def main(argv=None):
             rounds += 1
             tick = time.time()
             RT = g.router(cut_network(net, merge(HITS, closed)), net.anchors, net.rail_change, horizon=AFTER)
+            if a.engine == 'veloce':
+                net.rete(RT.net)                                 # the vectors of this network, before the processes are born
             s_net += time.time() - tick
             tick = time.time()
             by = defaultdict(list)

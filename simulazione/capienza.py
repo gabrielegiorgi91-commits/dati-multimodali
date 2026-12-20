@@ -6,7 +6,8 @@ Richiesta: {"descrizione", "giorno", "caso", "ora", "minuti", "passo_min", "prov
 "persone_senza_limite": colonna usata per le persone quando la prova è "nessuna", "budget_min": minuti di calcolo per parte,
 "partenze": solo le prime partenze (0 o assente = tutte; una prova con meno partenze è l'inizio del calcolo intero),
 "navette": percorsi e ipotesi dei bus sostitutivi (come navette_cavour_colosseo.json), "ripartizioni": [{"nome", "bus": {percorso: numero}}]
-(una macchina per ogni prova e ripartizione; senza "ripartizioni" nessuna navetta)}."""
+(una macchina per ogni prova e ripartizione; senza "ripartizioni" nessuna navetta), "motore": "veloce" = ricerche con il motore veloce
+(--engine veloce; installa prima requisiti_veloce.txt): stessi numeri, prima}."""
 import json
 import shutil
 import subprocess
@@ -34,6 +35,9 @@ else:
     out.mkdir(parents=True, exist_ok=True)
     c = [sys.executable, 'G_modello_generale/capienza/prova_capienza.py', '--date', r['giorno'], '--case', r['caso'], '--hour', r.get('ora', 8), '--minutes', r.get('minuti', 120),
          '--step', r.get('passo_min', 10), '--prova', prova, '--fill', r.get('persone_senza_limite', ''), '--budget', r.get('budget_min', 280), '--departures', r.get('partenze', 0), '--out', out.resolve()]
+    if r.get('motore') == 'veloce':
+        subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', '-r', str(Path(__file__).with_name('requisiti_veloce.txt'))], check=True)
+        c += ['--engine', 'veloce']
     if bus:
         (radice / 'navette_richiesta.json').write_text(json.dumps(r['navette'], ensure_ascii=False), encoding='utf-8')
         c += ['--shuttles', 'navette_richiesta.json', '--allocation', ','.join(f'{n}={v}' for n, v in bus.items())]

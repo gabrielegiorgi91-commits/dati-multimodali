@@ -94,6 +94,11 @@ class NetVeloce(G.Net):
         arr, zl = _zones(best, lab, R.dest, R.zone, self.Z)
         return arr, (zl, P, R)
 
+    def rides_of(self, lab, j):
+        """The rides of the path to zone j: (run id, boarding position, alighting position, departure), first to last."""
+        zl, P, R = lab
+        return [(R.network.trips[x].trip_id, b, e, int(R.call_dep[R.trip_start[x] + b])) for x, b, e in V.rides(P, int(zl[j]))]
+
     def origin(self, i, t):
         arr, (zl, P, R) = self.search(self.router, i, t)
         n, rides = _rides(P, zl)
