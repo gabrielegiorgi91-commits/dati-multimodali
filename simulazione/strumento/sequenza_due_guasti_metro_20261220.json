@@ -1,0 +1,22 @@
+{
+  "descrizione": "Fila di segnalazioni, scenario di esempio scritto a mano: martedì 15/12/2026 (orari), rete regolare alle 8:00; alle 8:05 chiude la metro B fra Cavour e Colosseo; alle 8:25 chiude anche la metro A fra Barberini e Spagna; alle 8:50 riapre Cavour-Colosseo. A ogni segnalazione lo stato della rete per chi parte a quell'ora, con il motore veloce, su una macchina del cloud. Esce una pagina sola con la mappa e la linea del tempo.",
+  "giorno": "20261215",
+  "titolo": "Una mattina con due guasti sulla metro",
+  "inizio": "8:00",
+  "minuti": 120,
+  "eventi": [
+    {
+      "ora": "8:05",
+      "chiude": "tratta|urban|metro|CAVOUR|COLOSSEO"
+    },
+    {
+      "ora": "8:25",
+      "chiude": "tratta|urban|metro|BARBERINI|SPAGNA"
+    },
+    {
+      "ora": "8:50",
+      "riapre": "tratta|urban|metro|CAVOUR|COLOSSEO"
+    }
+  ],
+  "flussi": 4
+}
