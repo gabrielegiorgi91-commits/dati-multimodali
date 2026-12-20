@@ -1,0 +1,101 @@
+{
+ "descrizione": "Lo stesso calcolo di navette_cavour_colosseo_passo1_20261218, rifatto con il motore veloce: deve dare gli stessi numeri. Navette, primo passo: metro B chiusa fra Cavour e Colosseo dalle 8 alle 10 di martedì 15/12/2026; senza navette e con 4 oppure 8 bus tutti su uno dei quattro percorsi; senza limite di posti e con l'ipotesi centrale di riempimento",
+ "giorno": "20261215",
+ "caso": "tratta|urban|metro|CAVOUR|COLOSSEO",
+ "ora": 8,
+ "minuti": 120,
+ "passo_min": 10,
+ "prove": [
+  "nessuna",
+  "centrale"
+ ],
+ "persone_senza_limite": "centrale",
+ "budget_min": 280,
+ "navette": {
+  "nota": "Navette per la metro B chiusa fra Cavour e Colosseo. Fermate: quelle del 75 verso sud più vicine alle stazioni. Tempi fra le fermate: mediana delle corse del 75 nella finestra, usata nei due versi. Tutto il resto è ipotesi modificabile.",
+  "linea_dei_tempi": "urban:75",
+  "posti": 97,
+  "sosta_capolinea_min": 3,
+  "inizio_min_dopo": 15,
+  "percorsi": {
+   "Cavour-Colosseo": [
+    "urban:72063",
+    "urban:20389"
+   ],
+   "Termini-Colosseo": [
+    "urban:70240",
+    "urban:72063",
+    "urban:20389"
+   ],
+   "Termini-Circo Massimo": [
+    "urban:70240",
+    "urban:72063",
+    "urban:20389",
+    "urban:70747"
+   ],
+   "Termini-Piramide": [
+    "urban:70240",
+    "urban:72063",
+    "urban:20389",
+    "urban:70747",
+    "urban:70754"
+   ]
+  }
+ },
+ "ripartizioni": [
+  {
+   "nome": "senza_navette",
+   "bus": {}
+  },
+  {
+   "nome": "cavour-colosseo_4",
+   "bus": {
+    "Cavour-Colosseo": 4
+   }
+  },
+  {
+   "nome": "cavour-colosseo_8",
+   "bus": {
+    "Cavour-Colosseo": 8
+   }
+  },
+  {
+   "nome": "termini-colosseo_4",
+   "bus": {
+    "Termini-Colosseo": 4
+   }
+  },
+  {
+   "nome": "termini-colosseo_8",
+   "bus": {
+    "Termini-Colosseo": 8
+   }
+  },
+  {
+   "nome": "termini-circo_massimo_4",
+   "bus": {
+    "Termini-Circo Massimo": 4
+   }
+  },
+  {
+   "nome": "termini-circo_massimo_8",
+   "bus": {
+    "Termini-Circo Massimo": 8
+   }
+  },
+  {
+   "nome": "termini-piramide_4",
+   "bus": {
+    "Termini-Piramide": 4
+   }
+  },
+  {
+   "nome": "termini-piramide_8",
+   "bus": {
+    "Termini-Piramide": 8
+   }
+  }
+ ],
+ "motore": "veloce",
+ "riferimento": "navette_cavour_colosseo_passo1_20261218"
+}
