@@ -1084,6 +1084,9 @@ def main(argv=None):
                          '(default: non_smentiti for Rome, tutti for the other cities)')
     ap.add_argument('--rail-change', type=int, default=300,
                     help='--multimodal: seconds to change from a train to another (assumption, no published value)')
+    ap.add_argument('--engine', choices=('attuale', 'veloce'), default='attuale',
+                    help='veloce: the searches are made by G_modello_generale/motore_veloce/router_veloce.py (same '
+                         'itineraries, compiled); attuale: the routers of the thesis')
     ap.add_argument('--multimodal', action='store_true',
                     help='Rome: the day on buses, trams, metro, Cotral and regional trains, with the real interruptions '
                          'and the published notices of every mode (modi_day.py)')
@@ -1227,6 +1230,10 @@ def main(argv=None):
 
     # with the railways (multimodal) a traveller may change trains at a station (train_change.py, 17/12/2026)
     make_router = partial(TrainChangeRouter, rail_change=a.rail_change) if MM else RailGuardRouter
+    if a.engine == 'veloce':                             # same itineraries, searched by the compiled engine
+        sys.path.insert(0, str(root / 'G_modello_generale/motore_veloce'))
+        import router_veloce
+        make_router = partial(router_veloce.VeloceRouter, rail_change=a.rail_change) if MM else router_veloce.VeloceRouter
 
     def gap(phase):
         """Seconds between getting off and boarding again at the same stop."""
@@ -1821,6 +1828,8 @@ def main(argv=None):
                               selected_sha256=fp))
     (a.out / ((f'mc_report_seed{a.mc_seed}' if a.mc else 'interruption_report') + sfx + '.json')).write_text(json.dumps(rep, indent=1, ensure_ascii=False), encoding='utf-8')
     print(json.dumps(rep['summary'], indent=1, ensure_ascii=False))
+    if a.engine == 'veloce':
+        print('motore veloce:', json.dumps(router_veloce.SEARCHES), flush=True)
 
 
 if __name__ == '__main__':

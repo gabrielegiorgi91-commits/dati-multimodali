@@ -5,6 +5,7 @@ Uso: python simulazione/esegui_fetta.py RICHIESTA.json GIORNO SEME K RADICE USCI
 RADICE è la cartella con il codice (simulazione/codice) e i dati decifrati; gli orari sono in
 ~/disd_data/static. L'uscita del simulatore va in USCITA/log.txt e USCITA/err.txt, non nel log
 pubblico del workflow: lì compare solo se la fetta è riuscita e quanto è durata.
+"motore": "veloce" nella richiesta = le ricerche le fa il motore veloce (--engine veloce; installa requisiti_veloce.txt).
 """
 import os
 import subprocess
@@ -37,6 +38,9 @@ def main():
         cmd = [sys.executable, '-X', 'utf8', 'src/replay_day.py', '--root', str(radice), '--out', str(uscita.resolve()),
                '--date', giorno, '--d-results', str(radice / cartella_d(r, giorno)), '--multimodal',
                '--requests', str(r['e4']['richieste']), '--unobserved', modo[3:]]
+    if r.get('motore') == 'veloce':                   # stessi percorsi, cercati dal motore compilato (motore_veloce/router_veloce.py)
+        subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', '-r', str(Path(__file__).with_name('requisiti_veloce.txt'))], check=True)
+        cmd += ['--engine', 'veloce']
     env = dict(os.environ, PYTHONHASHSEED='0', DISD_CITTA=r['citta'])   # stessa selezione in ogni fetta; città
     t = time.time()
     with open(uscita / 'log.txt', 'w', encoding='utf-8') as out, open(uscita / 'err.txt', 'w', encoding='utf-8') as err:

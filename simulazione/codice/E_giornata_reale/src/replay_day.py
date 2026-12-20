@@ -160,6 +160,8 @@ def main(argv=None):
                          'predicts a little more than that must still be able to recommend something.')
     ap.add_argument('--multimodal', action='store_true')
     ap.add_argument('--rail-change', type=int, default=300, help='--multimodal: seconds to change from a train to another')
+    ap.add_argument('--engine', choices=('attuale', 'veloce'), default='attuale',
+                    help='veloce: searches by G_modello_generale/motore_veloce/router_veloce.py (same itineraries, compiled)')
     ap.add_argument('--d-results', type=Path, help='D_previsione folder of the day (default: D_previsione/results)')
     ap.add_argument('--bbox', type=float, nargs=4, default=BBOX, metavar=('LON0', 'LAT0', 'LON1', 'LAT1'))
     ap.add_argument('--count-only', action='store_true',
@@ -206,6 +208,10 @@ def main(argv=None):
 
     def router(n):
         make = partial(TrainChangeRouter, rail_change=a.rail_change) if a.multimodal else RailGuardRouter
+        if a.engine == 'veloce':
+            sys.path.insert(0, str(root / 'G_modello_generale/motore_veloce'))
+            from router_veloce import VeloceRouter
+            make = partial(VeloceRouter, rail_change=a.rail_change) if a.multimodal else VeloceRouter
         return make(n, surface_anchors=anchors, policy='exploratory', max_boardings=settings['max_boardings'],
                                horizon_sec=a.plan_horizon, buffer_sec=settings['buffer_sec'],
                                max_edge_m=settings['max_edge_m'])

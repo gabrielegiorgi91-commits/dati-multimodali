@@ -35,7 +35,7 @@ SEED_LABEL, RIDE, WALK_LEG = 0, 1, 2                  # kinds of label
 class Rete:
     """A network as vectors. Stops, runs and calls keep the order of the network they come from."""
 
-    def __init__(self, net, anchors, guard_modes=('rail',), max_edge=900):
+    def __init__(self, net, anchors, guard_modes=('rail',), max_edge=900, strict=True):
         ids = dict.fromkeys(net.stops)
         for t in net.trips:
             ids.update(dict.fromkeys(c.stop for c in t.stops))
@@ -64,7 +64,7 @@ class Rete:
         self.b_dep, self.b_trip, self.b_pos = np.array(dep, np.int32), np.array(trip, np.int32), np.array(pos, np.int32)
         self.guard_modes, self.max_edge, self.anchors = tuple(guard_modes), max_edge, anchors
         # walking links that some state can use, in the order of the network: 1 = station link (to OPAQUE), 2 = walk between anchors (to WALK)
-        ptr, to, dt, kind = [0], [], [], []
+        ptr, to, dt, kind, src, whole = [0], [], [], [], [], True
         for s in self.ids:
             for d, sec, dist, status, method in net.foot.get(s, ()):
                 if not math.isfinite(dist) or not 0 <= dist <= max_edge or sec <= 0:
@@ -76,10 +76,12 @@ class Rete:
                 else:
                     k = 2
                 if k:
-                    if int(sec) != sec:
-                        raise ValueError('walking time not in whole seconds')
-                    to.append(ix[d]); dt.append(int(sec)); kind.append(k)
+                    whole &= int(sec) == sec
+                    to.append(ix[d]); dt.append(int(sec)); kind.append(k); src.append((sec, dist, status, method))
             ptr.append(len(to))
+        self.f_src, self.whole = src, whole               # the link as the network gives it; whole: all the times are whole seconds
+        if not whole and strict:
+            raise ValueError('walking time not in whole seconds')
         self.f_ptr, self.f_to, self.f_dt, self.f_kind = np.array(ptr, np.int64), np.array(to, np.int32), np.array(dt, np.int32), np.array(kind, np.int8)
 
     def vectors(self):
