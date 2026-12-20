@@ -1,0 +1,46 @@
+{
+ "descrizione": "Giornata reale con il motore veloce: confronto. La stessa prova piccola del 17/12 (tre giorni, 16 viaggiatori per modo, 2 fette) più E4 sul 10/12 con 60 richieste, calcolata due volte con lo stesso codice e gli stessi dati: giornata_attuale_20261220_b con il motore attuale, giornata_veloce_20261220_b con il motore veloce (--engine veloce). I risultati devono essere uguali.",
+ "multimodale": true,
+ "giorni": [
+  "20261204",
+  "20261210",
+  "20261211"
+ ],
+ "viaggiatori": 16,
+ "viaggiatori_modo": {},
+ "fette": 2,
+ "seed": 101,
+ "durate_da": [
+  "20261202",
+  "20261203",
+  "20261207"
+ ],
+ "dalle_ore": 5,
+ "modi": {
+  "20261204": [
+   "bus",
+   "bus_cotral",
+   "treni",
+   "metro",
+   "ferrovie_cotral"
+  ],
+  "20261210": [
+   "bus",
+   "bus_cotral",
+   "treni",
+   "ferrovie_cotral"
+  ],
+  "20261211": [
+   "bus",
+   "bus_cotral",
+   "treni",
+   "metro",
+   "ferrovie_cotral"
+  ]
+ },
+ "e4": {
+  "giorno": "20261210",
+  "richieste": 60
+ },
+ "motore": "veloce"
+}
