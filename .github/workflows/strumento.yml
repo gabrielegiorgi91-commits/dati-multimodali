@@ -1,0 +1,56 @@
+# Lo strumento dal vivo (simulazione/codice/G_modello_generale/strumento/dal_vivo.py): un guasto calcolato subito su una macchina, con la scheda per chi decide.
+# Si avvia aggiungendo simulazione/strumento/<nome>.json su main (o a mano con il nome).
+# Ingressi e risultati cifrati come in catalogo.yml; nel log solo esito e tempi.
+name: strumento
+on:
+  push:
+    branches: [main]
+    paths: ["simulazione/strumento/*.json"]
+  workflow_dispatch:
+    inputs:
+      richiesta:
+        description: "Nome della richiesta (simulazione/strumento/<nome>.json, senza .json)"
+        required: true
+permissions:
+  contents: write
+concurrency:
+  group: strumento
+  cancel-in-progress: false
+jobs:
+  calcola:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      ARCHIVE_KEY: ${{ secrets.ARCHIVE_KEY }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - id: p
+        run: |
+          if [ -n "${{ inputs.richiesta }}" ]; then f="simulazione/strumento/${{ inputs.richiesta }}.json"
+          else f=$(git diff --name-only --diff-filter=AM HEAD~1 HEAD -- 'simulazione/strumento/*.json'); fi
+          [ "$(printf '%s\n' "$f" | grep -c .)" = 1 ] || { echo "serve esattamente una richiesta, trovate: $f"; exit 1; }
+          n=$(basename "$f" .json)
+          printf '%s' "$n" | grep -Eq '^[A-Za-z0-9_-]+$' || { echo "nome non valido"; exit 1; }
+          echo "file=$f" >> "$GITHUB_OUTPUT"; echo "nome=$n" >> "$GITHUB_OUTPUT"
+          echo "giorno=$(python3 simulazione/strumento.py giorno "$f")" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.14", cache: pip, cache-dependency-path: simulazione/requisiti.txt }
+      - run: pip install -r simulazione/requisiti.txt
+      - name: Ingressi (pacchetto e orari, con impronte)
+        timeout-minutes: 15
+        run: bash simulazione/ingressi_rete.sh "$RUNNER_TEMP/radice" "${{ steps.p.outputs.giorno }}"
+      - name: Calcolo dal vivo
+        run: python simulazione/strumento.py esegui "${{ steps.p.outputs.file }}" "$RUNNER_TEMP/radice" "$RUNNER_TEMP/ris/${{ steps.p.outputs.nome }}"
+      - name: Pubblicazione cifrata (release e5-risultati)
+        if: always()
+        run: |
+          set -euo pipefail
+          NOME="${{ steps.p.outputs.nome }}"
+          mkdir -p "$RUNNER_TEMP/ris/$NOME"; cp "${{ steps.p.outputs.file }}" "$RUNNER_TEMP/ris/$NOME/richiesta.json"
+          tar -C "$RUNNER_TEMP/ris" -cf "$RUNNER_TEMP/$NOME.tar" "$NOME"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:ARCHIVE_KEY -in "$RUNNER_TEMP/$NOME.tar" -out "$RUNNER_TEMP/$NOME.tar.enc"
+          gh release upload e5-risultati "$RUNNER_TEMP/$NOME.tar.enc" --clobber
+          echo "pubblicato $NOME.tar.enc"

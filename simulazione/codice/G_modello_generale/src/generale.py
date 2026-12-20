@@ -372,6 +372,9 @@ class Net:
         lost, worse = ok & (A < 0), late > WORSE
         harm = lost | worse
         reach = hit & (A >= 0)
+        # kept for who wants more than the summary (strumento/dal_vivo.py): arrivals with the interruption, pairs hit and damaged,
+        # zones recomputed in their order and the second each one was done
+        self.last = dict(A=A, hit=hit, harm=harm, lost=lost, todo=todo, clock=list(clock))
         m = late[reach] / 60
         short = ok & (B['arr'] - t <= SHORT)
         np.fill_diagonal(short, False)
