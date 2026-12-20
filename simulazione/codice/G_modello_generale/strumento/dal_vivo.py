@@ -41,6 +41,8 @@ import veloce as V  # noqa: E402
 from catalogo import catalogue, line_case, ready  # noqa: E402
 from generale_veloce import NetVeloce  # noqa: E402
 from rete_base import matrix  # noqa: E402
+sys.path.insert(0, str(QUI))
+import mappa as M  # noqa: E402
 
 MODI = dict(bus='bus', tram='tram', metro='metro', rail='treno')
 METRO = dict(MEA='metro A', MEB='metro B', MEB1='metro B1', MEC='metro C')
@@ -113,9 +115,13 @@ def crea_caso(ids, cataloghi, net, t, minuti):
 
 
 def percorso(net, lab, j, t):
-    """Il percorso verso la zona j in parole: lista di passi, linee usate."""
+    """Il percorso verso la zona j: i passi in parole, le linee usate, i tratti da disegnare (tipo di mezzo e punti in metri)."""
     zl, P, R = lab
-    S, steps, lines, now = net.base.stops, [], [], t
+    S, steps, lines, now, draw, pos = net.base.stops, [], [], t, [], None
+
+    def punto(s):
+        x, y = G.xy(S[s]['lat'], S[s]['lon'])
+        return [int(round(x)), int(round(y))]
     for kind, stop, when, a, b, c in V.legs(P, int(zl[j])):
         if kind == V.RIDE:
             tr = R.network.trips[a]
@@ -124,13 +130,18 @@ def percorso(net, lab, j, t):
             lines.append(name)
             label = name if name.startswith(('metro', 'treno')) else f'{MODI.get(tr.mode, tr.mode)} {name}'
             steps.append(f"{label} da {bello(S[x.stop]['name'])} ({ora(x.dep)}) a {bello(S[y.stop]['name'])} ({ora(y.arr)})")
+            draw.append(dict(t=M.tipo(tr), p=[v for k in tr.stops[b:c + 1] for v in punto(k.stop)]))
+            pos = punto(y.stop)
         else:
             m = max(1, round((when - now) / 60))
             if steps and steps[-1].startswith('a piedi'):          # due tratti a piedi di seguito: uno solo
                 m += int(steps.pop().split()[2])
             steps.append(f"a piedi {m} min fino a {bello(S[R.ids[stop]]['name'])}")
+            if pos:
+                draw.append(dict(t='piedi', p=pos + punto(R.ids[stop])))
+            pos = punto(R.ids[stop])
         now = when
-    return steps, lines
+    return steps, lines, draw
 
 
 def flussi(net, last, quanti):
@@ -379,8 +390,11 @@ def main(argv=None):
                 print(x['id'], '|', x['nome'])
         return
     c = time.time()
-    net.set_before(t, matrix(net, t, a.workers))
+    B = net.set_before(t, matrix(net, t, a.workers))
     prep['base_s'] = round(time.time() - c, 1)
+    c = time.time()
+    pagina = dict(rete=M.dati_rete(net), partenza=t, prima=M.impacchetta(M.minuti(B['arr'], t)), orizzonte=G.HORIZON // 60)
+    prep['mappa_s'] = round(time.time() - c, 1)
 
     # ---- arriva il guasto
     orologio = time.time()
@@ -395,17 +409,34 @@ def main(argv=None):
              scenari=[dict(minuti=m) for m in durate], motore='veloce', profilo_stazioni=a.station_profile)
     hits = net.hits_of(ready(caso))
     per_linea = Counter(net.lines[k] for k in hits)
-    d['guasto'] = dict(id=caso['id'], nome=caso['nome'], tipo=caso['tipo'], inizio=caso['inizio'], fine=caso['fine'], corse=len(hits),
-                       parti=[dict(tipo=p['tipo'], nome=p['nome'], fermate=len(p['fermate'])) for p in caso.get('parti', [caso])],
+    pagina['giorno'] = d['giorno_scritto']
+    d['guasto'] = dict(id=caso['id'], nome=caso['nome'], tipo=caso['tipo'], tipo_scritto=TIPI.get(caso['tipo'], caso['tipo']), inizio=caso['inizio'], fine=caso['fine'],
+                       corse=len(hits),
+                       parti=[dict(tipo=p['tipo'], tipo_scritto=TIPI.get(p['tipo'], p['tipo']), nome=p['nome'], fermate=len(p['fermate'])) for p in caso.get('parti', [caso])],
                        linee=[(nome_linea(net, l), k) for l, k in per_linea.most_common()])
     if a.posti and caso['tipo'] == 'insieme':
         d['posti_nota'] = d['navette_nota'] = 'Posti e navette: il programma dei posti calcola un guasto alla volta, non più guasti insieme.'
     elif not a.posti:
         d['posti_nota'] = 'Posti sui mezzi: non chiesti in questo calcolo.'
 
+    # che cosa è chiuso, da disegnare: le fermate del guasto e i tratti fra due di loro lungo le corse toccate
+    S, chiuse, seg = net.base.stops, set(caso['fermate']), set()
+    punto = lambda s: tuple(int(round(v)) for v in G.xy(S[s]['lat'], S[s]['lon']))
+    for k in hits:
+        for x, y in zip(net.trips[k].stops, net.trips[k].stops[1:]):
+            if x.stop in chiuse and y.stop in chiuse and punto(x.stop) != punto(y.stop):
+                seg.add(tuple(sorted((punto(x.stop), punto(y.stop)))))
+    nomi = {}
+    for s in sorted(chiuse):
+        if s in S:
+            nomi.setdefault(bello(S[s]['name']), punto(s))
+    d['geo'] = dict(segmenti=[v for x, y in sorted(seg) for v in (*x, *y)], fermate=[[x, y, n] for n, (x, y) in sorted(nomi.items())])
+    mappe = {}                      # le tabelle grosse della pagina: non vanno in scheda.json
+
     def scrivi():
         (a.out / 'scheda.json').write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding='utf-8')
-        (a.out / 'scheda.html').write_text(scheda(d), encoding='utf-8')
+        (a.out / 'scheda_testo.html').write_text(scheda(d), encoding='utf-8')
+        (a.out / 'scheda.html').write_text(M.pagina(pagina | dict(scheda=d | mappe)), encoding='utf-8')
 
     d['orologi'].append(dict(passo='che cosa è fermo', pronto_dopo_s=dopo()))
     scrivi()
@@ -422,6 +453,11 @@ def main(argv=None):
             d['orologi'].append(dict(passo=testo, pronto_dopo_s=round(tp[f'danneggiate_{q}']['secondi'], 1), zone=tp[f'danneggiate_{q}']['zone']))
     d['orologi'][-1]['pronto_dopo_s'] = max(d['orologi'][-1]['pronto_dopo_s'], row['secondi'])
     harm_zone = last['harm'].sum(1)
+    d['danni_da'] = [int(v) for v in harm_zone]
+    pronta = np.zeros(net.Z)
+    pronta[last['todo']] = last['clock']                   # dopo quanti secondi dal guasto la riga di ogni zona era pronta
+    d['pronta_s'] = [round(float(v), 2) for v in pronta]
+    mappe['dopo'] = M.impacchetta(M.minuti(last['A'], t))
     done = np.cumsum(harm_zone[last['todo']])
     if len(done) and done[-1]:
         idx = sorted({*np.linspace(0, len(done) - 1, 60).astype(int)})
@@ -445,10 +481,11 @@ def main(argv=None):
         arr0, lab0 = net.search(net.router, i, t)
         arr1, lab1 = net.search(long, i, t)
         for j in [j for o, j in scelti if o == i]:
-            _, linee0 = percorso(net, lab0, j, t)
-            passi, _ = percorso(net, lab1, j, t) if arr1[j] >= 0 else ([], [])
-            d['flussi'].append(dict(da=zona[i], a=zona[j], minuti_prima=round((int(arr0[j]) - t) / 60),
-                                    linee_prima=list(dict.fromkeys(linee0)), minuti_dopo=round((int(arr1[j]) - t) / 60) if arr1[j] >= 0 else None, passi=passi))
+            _, linee0, disegno0 = percorso(net, lab0, j, t)
+            passi, _, disegno1 = percorso(net, lab1, j, t) if arr1[j] >= 0 else ([], [], [])
+            d['flussi'].append(dict(da=zona[i], a=zona[j], da_zona=int(i), a_zona=int(j), minuti_prima=round((int(arr0[j]) - t) / 60),
+                                    linee_prima=list(dict.fromkeys(linee0)), minuti_dopo=round((int(arr1[j]) - t) / 60) if arr1[j] >= 0 else None, passi=passi,
+                                    disegno_prima=disegno0, disegno_dopo=disegno1))
     d['flussi_pronti_dopo_s'] = dopo()
     d['orologi'].append(dict(passo='cosa dire ai viaggiatori', pronto_dopo_s=dopo()))
     scrivi()

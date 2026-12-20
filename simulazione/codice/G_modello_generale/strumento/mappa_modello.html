@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rete multimodale di Roma</title>
+<style>
+:root{color-scheme:dark;--bg:#101317;--panel:#171b20;--card:#1e2329;--line:#2c333b;--text:#efefef;--muted:#9aa3ad;
+--metro:#338ced;--treni:#e76624;--tram:#00a888;--bus:#aab2bb;--cotral:#6f7883;--piedi:#59626c;--crit:#eb6263;--accent:#338ced}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,"Segoe UI",Roboto,Arial,sans-serif}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 390px;height:100vh}
+.mappa{position:relative;min-height:0;overflow:hidden;background:var(--bg);touch-action:none}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab}
+canvas.presa{cursor:grabbing}
+.sopra{position:absolute;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none}
+.sopra>*{pointer-events:auto}
+.alto{top:10px;left:10px;right:58px}
+.basso{bottom:10px;left:10px;right:10px;align-items:flex-end}
+.gruppo{display:flex;background:rgba(23,27,32,.92);border:1px solid var(--line);border-radius:9px;overflow:hidden;max-width:100%}
+.strati{overflow-x:auto;scrollbar-width:none}
+button{font:inherit;color:var(--text);background:none;border:0;padding:7px 11px;cursor:pointer}
+.gruppo button{white-space:nowrap;flex:none}
+.gruppo button+button{border-left:1px solid var(--line)}
+.gruppo button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.strati button{display:flex;align-items:center;gap:6px;color:var(--muted)}
+.strati button[aria-pressed="true"]{background:none;color:var(--text)}
+.strati i{width:14px;height:3px;border-radius:2px;display:inline-block;opacity:.35}
+.strati button[aria-pressed="true"] i{opacity:1}
+.zoom{position:absolute;top:10px;right:10px;flex-direction:column}
+.zoom button{padding:6px 12px;font-size:17px;line-height:1.1}
+.zoom button+button{border-left:0;border-top:1px solid var(--line)}
+.legenda{background:rgba(23,27,32,.92);border:1px solid var(--line);border-radius:9px;padding:8px 11px;font-size:12.5px;max-width:100%}
+.legenda b{display:block;margin-bottom:5px;font-weight:600}
+.scala{display:flex;gap:10px;flex-wrap:wrap}
+.scala span{display:flex;align-items:center;gap:5px;white-space:nowrap}
+.scala i{width:14px;height:14px;border-radius:3px;display:inline-block;border:1px solid rgba(255,255,255,.14)}
+.punta{position:absolute;pointer-events:none;background:#0b0d10;border:1px solid var(--line);border-radius:7px;padding:5px 9px;font-size:12.5px;white-space:nowrap;display:none;z-index:3}
+.punta b{font-weight:600}
+.pannello{background:var(--panel);border-left:1px solid var(--line);overflow:auto;padding:16px 16px 28px}
+h1{font-size:20px;line-height:1.2;margin:0 0 3px}
+.sotto{color:var(--muted);font-size:13px}
+.stato{display:inline-block;margin-top:8px;font-size:12px;padding:2px 9px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.numeri{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0 4px}
+.numero{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 10px}
+.numero b{display:block;font-size:21px;line-height:1.15;font-weight:650;font-variant-numeric:tabular-nums}
+.numero span{color:var(--muted);font-size:12px;line-height:1.3;display:block;margin-top:2px}
+.orologi{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 2px}
+.orologi span{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:12.5px;color:var(--muted)}
+.orologi b{color:var(--text);font-variant-numeric:tabular-nums;font-weight:600}
+details{border-top:1px solid var(--line);margin-top:14px;padding-top:4px}
+summary{cursor:pointer;font-weight:600;padding:8px 0 4px;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";color:var(--muted);font-weight:400;font-size:18px}
+details[open] summary::after{content:"–"}
+.etichetta{font-weight:400;font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 7px;margin-left:6px;white-space:nowrap}
+.flusso{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 11px;margin:7px 0}
+.flusso:hover,.flusso:focus-visible,.flusso[aria-pressed="true"]{border-color:var(--accent);outline:none}
+.flusso[aria-pressed="true"]{background:#1d2a3a}
+.flusso b{font-weight:600}.flusso .tempi{float:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+.flusso .tempi b{color:var(--text)}
+.flusso ol{margin:5px 0 0;padding-left:18px;color:var(--muted);font-size:13px}
+.barre{display:grid;grid-template-columns:auto 1fr auto;gap:5px 9px;align-items:center;font-size:13px;margin-top:6px}
+.barre i{height:8px;border-radius:0 4px 4px 0;background:var(--accent);display:block;min-width:2px}
+.barre .v{font-variant-numeric:tabular-nums;color:var(--muted);text-align:right}
+table{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}
+th,td{text-align:left;padding:5px 8px 5px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:500;color:var(--muted);font-size:12px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.nota{color:var(--muted);font-size:12.5px;margin:8px 0 0}
+.zona{background:var(--card);border:1px solid var(--accent);border-radius:10px;padding:10px 12px;margin-top:14px}
+.zona h2{font-size:15px;margin:0 0 4px}
+.zona ul{margin:6px 0 0;padding-left:18px;font-size:13px}
+.zona button{margin-top:8px;border:1px solid var(--line);border-radius:7px;padding:4px 10px;font-size:12.5px;color:var(--muted)}
+ul.piano{margin:6px 0 0;padding-left:18px;font-size:13px;color:var(--muted)}
+ul.piano b{color:var(--text);font-weight:600}
+.film{background:var(--accent);color:#fff;border-radius:8px;padding:7px 12px;margin-top:10px;font-weight:600}
+.film.ferma{background:none;border:1px solid var(--line);color:var(--text);font-weight:400}
+.calma{border-color:#0aac23;color:#7fdc8e}
+.allarme{border-color:var(--crit);color:#f5a3a3}
+.orologio{top:10px;left:10px;background:rgba(11,13,16,.92);border:1px solid var(--line);border-radius:9px;padding:6px 14px;font-size:13px;white-space:nowrap;display:none;flex-wrap:nowrap;gap:10px;align-items:baseline}
+.orologio b{font-size:19px;font-variant-numeric:tabular-nums}
+@media(max-width:600px){.gruppo button{padding:6px 8px;font-size:12.5px}.legenda{font-size:11.5px;padding:6px 9px}.scala{gap:4px 9px}.numero b{font-size:18px}.orologio{font-size:12px}}
+@media(max-width:900px){html,body{height:auto}.app{grid-template-columns:1fr;height:auto}.mappa{height:66vh;min-height:360px}.pannello{border-left:0;border-top:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="mappa" id="mappa">
+    <canvas id="tela" aria-label="Mappa della rete: linee per tipo di mezzo, zone e tempi"></canvas>
+    <div class="sopra alto" id="alto">
+      <div class="gruppo" id="modi" role="group" aria-label="Che cosa mostra la mappa"></div>
+      <div class="gruppo strati" id="strati" role="group" aria-label="Linee da disegnare"></div>
+    </div>
+    <div class="sopra gruppo zoom"><button id="piu" aria-label="Avvicina">+</button><button id="meno" aria-label="Allontana">−</button><button id="tutto" aria-label="Tutta la rete" title="Tutta la rete">⤢</button></div>
+    <div class="sopra basso"><div class="legenda" id="legenda"></div></div>
+    <div class="sopra orologio" id="orologio"></div>
+    <div class="punta" id="punta"></div>
+  </div>
+  <aside class="pannello" id="pannello"></aside>
+</div>
+<script>
+const D = /*DATI*/null;
+const R = D.rete, S = D.scheda || null, Z = R.zone.length;
+if (S) document.title = 'Guasto: ' + S.guasto.nome;
+const fmt = (x, d = 0) => x == null ? 'n.d.' : Number(x).toLocaleString('it-IT', {minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: 'always'});
+const ora = s => Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0');
+const durata = s => s < 60 ? fmt(s, 1) + ' s' : Math.floor(s / 60) + ' min ' + String(Math.floor(s % 60)).padStart(2, '0') + ' s';
+const esc = t => String(t).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+// ---------------------------------------------------------------- dati
+const TIPI = [['metro', 'Metro', 3.2], ['treni', 'Treni', 1.9], ['tram', 'Tram', 1.8], ['bus', 'Bus di Roma', 0.9], ['cotral', 'Bus Cotral', 0.9], ['piedi', 'Cambi a piedi', 0.6]];
+const acceso = {metro: true, treni: true, tram: true, bus: true, cotral: true, piedi: false};
+const forme = {};                                   // tipo -> [Path2D delle linee con poche, medie, tante corse]
+for (const [k] of TIPI) {
+  if (k === 'piedi') {
+    const p = new Path2D(), a = R.piedi;
+    for (let i = 0; i < a.length; i += 4) { p.moveTo(a[i], a[i + 1]); p.lineTo(a[i + 2], a[i + 3]); }
+    forme[k] = [p];
+  } else {
+    const a = R.linee[k] || [], ps = [new Path2D(), new Path2D(), new Path2D()];
+    for (let i = 0; i < a.length; i += 5) { const p = ps[a[i + 4] < 20 ? 0 : a[i + 4] < 80 ? 1 : 2]; p.moveTo(a[i], a[i + 1]); p.lineTo(a[i + 2], a[i + 3]); }
+    forme[k] = ps;
+  }
+}
+const lato = R.larghezza / Math.sqrt(3);
+const esagono = z => { const p = new Path2D(); for (let i = 0; i < 6; i++) { const t = Math.PI / 6 + i * Math.PI / 3; p[i ? 'lineTo' : 'moveTo'](z.x + lato * Math.cos(t), z.y + lato * Math.sin(t)); } p.closePath(); return p; };
+const esagoni = R.zone.map(esagono);
+const diZona = new Map(R.zone.map((z, i) => [z.q + ',' + z.r, i]));
+function zonaIn(x, y) {                             // la zona che contiene un punto (metri), o -1
+  const q = (Math.sqrt(3) / 3 * x - y / 3) / lato, r = (2 / 3 * y) / lato, c = [q, -q - r, r], n = c.map(Math.round), d = n.map((v, i) => Math.abs(v - c[i]));
+  const k = d.indexOf(Math.max(...d)); n[k] = -n.reduce((s, v, i) => i === k ? s : s + v, 0);
+  const i = diZona.get(n[0] + ',' + n[2]); return i === undefined ? -1 : i;
+}
+let prima = null, dopo = null;
+// il film: la stessa risposta rivista con i tempi misurati. T = secondi dal guasto (negativi: prima della segnalazione); Infinity = pagina normale
+let T = Infinity, film = null;
+const PRIMA_S = 4, ACCELERA = 30;
+const passo = n => S ? (S.orologi.find(o => o.passo === n) || {}).pronto_dopo_s : undefined;
+const T_QUADRO = S ? passo('tutto il quadro della città') : 0, T_UNO = S ? (passo('cosa dire ai viaggiatori') || T_QUADRO || 0) + 1.5 : 0;
+const vis = s => s != null && (T >= s || !film && T === Infinity);
+function danniFino() { let n = 0; if (S && S.danni_da) for (let i = 0; i < Z; i++) if (T >= S.pronta_s[i]) n += S.danni_da[i]; return n; }
+function soglie() { if (!S) return 0; let n = T >= 0 ? 1 : 0; for (const o of S.orologi) if (T >= o.pronto_dopo_s) n++; for (const x of [S.flussi_pronti_dopo_s, S.posti && S.posti.pronto_dopo_s].concat((S.navette || []).map(v => v.pronto_dopo_s), (S.scenari || []).map(v => v.pronto_dopo_s))) if (vis(x)) n++; return n; }
+function avviaFilm() {
+  film = {t0: performance.now(), chiave: -1}; origine = -1; flusso = -1; modo = 'rete'; conGuasto = true; T = -PRIMA_S;
+  const m = modo; modo = 'guasto'; tutto(); modo = m; k *= .8;
+  document.getElementById('alto').style.display = 'none'; bottoni(); legenda();
+  box.scrollIntoView({block: 'nearest'}); requestAnimationFrame(giraFilm);
+}
+function fermaFilm() { film = null; T = Infinity; modo = 'guasto'; document.getElementById('orologio').style.display = 'none'; document.getElementById('alto').style.display = ''; bottoni(); legenda(); pannello(); ridisegna(); }
+function giraFilm() {
+  if (!film) return;
+  const e = (performance.now() - film.t0) / 1000 - PRIMA_S;
+  T = e <= T_UNO ? e : T_UNO + (e - T_UNO) * ACCELERA;
+  if (T > (S.secondi_totali || T_UNO) + 2) { fermaFilm(); return; }
+  const nuovoModo = T < 0 ? 'rete' : 'guasto', ch = soglie();
+  if (nuovoModo !== modo) { modo = nuovoModo; bottoni(); legenda(); }
+  if (ch !== film.chiave) { film.chiave = ch; pannello(); }
+  const c = document.getElementById('conta'); if (c) c.textContent = fmt(danniFino());
+  const o = document.getElementById('orologio'); o.style.display = 'flex';
+  o.innerHTML = T < 0 ? '<span>ore ' + ora(S.guasto.inizio) + ' · rete regolare, nessuna segnalazione</span>' :
+    '<span>dalla segnalazione</span><b>' + durata(T) + '</b>' + (T > T_UNO ? '<span>tempo accelerato ×' + ACCELERA + '</span>' : '<span>tempo reale</span>');
+  disegna(); requestAnimationFrame(giraFilm);
+}                      // minuti da zona a zona: Uint8Array Z*Z, 255 = non arriva
+async function apri(t) {
+  const b = Uint8Array.from(atob(t), c => c.charCodeAt(0));
+  return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+}
+
+// ---------------------------------------------------------------- stato della mappa
+const MODI = [['rete', 'La rete'], ['tempi', 'Tempi da una zona']].concat(S ? [['guasto', 'Il guasto']] : []);
+let modo = S ? 'guasto' : 'rete', origine = -1, conGuasto = !!S, sotto = -1, flusso = -1;
+const tela = document.getElementById('tela'), c2 = tela.getContext('2d'), box = document.getElementById('mappa');
+let W = 0, H = 0, dpr = 1, k = 0.02, cx = 0, cy = 0;        // k = pixel per metro, (cx, cy) = centro in metri
+function tutto() {
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const z of R.zone) { x0 = Math.min(x0, z.x); x1 = Math.max(x1, z.x); y0 = Math.min(y0, z.y); y1 = Math.max(y1, z.y); }
+  if (S && S.geo && S.geo.fermate.length && modo === 'guasto') {       // sul guasto, con un po' di città attorno
+    const f = S.geo.fermate, mx = f.reduce((s, p) => s + p[0], 0) / f.length, my = f.reduce((s, p) => s + p[1], 0) / f.length;
+    cx = mx; cy = my; k = Math.min(W, H) / 22000; return;
+  }
+  cx = (x0 + x1) / 2; cy = (y0 + y1) / 2; k = Math.min(W / (x1 - x0 + 3000), H / (y1 - y0 + 3000));
+}
+const aSchermo = (x, y) => [(x - cx) * k + W / 2, -(y - cy) * k + H / 2];
+const aMetri = (sx, sy) => [(sx - W / 2) / k + cx, -(sy - H / 2) / k + cy];
+
+// ---------------------------------------------------------------- colori dei riempimenti
+const BLU = ['#cce3fd', '#9dc8f7', '#6aabf1', '#338ced', '#1b64be', '#0e3d7e', '#0a2a57'];
+const TEMPI = [[10, 'fino a 10 min'], [20, '10–20'], [30, '20–30'], [45, '30–45'], [60, '45–60'], [90, '60–90'], [254, 'oltre 90']];
+const ARANCIO = ['#5c2b12', '#93421a', '#c8581f', '#f07a3d', '#fbb48c'];
+const RITARDI = [[10, '5–10 min in più'], [20, '10–20'], [30, '20–30'], [60, '30–60'], [254, 'oltre 60']];
+const DANNI = [[25, '1–25 collegamenti'], [100, '26–100'], [200, '101–200'], [300, '201–300'], [1e9, 'oltre 300']];
+const COLORE_PERCORSO = {metro: '#1b64be', treni: '#c8581f', tram: '#00846b', bus: '#22272d', cotral: '#22272d', piedi: '#22272d'};
+const classe = (v, soglie) => { for (let i = 0; i < soglie.length; i++) if (v <= soglie[i][0]) return i; return soglie.length - 1; };
+function minutiDa(i) {                              // minuti dall'origine alla zona i; con il guasto solo fra le zone collegate anche prima
+  const a = prima[origine * Z + i];
+  return conGuasto && dopo && a !== 255 ? dopo[origine * Z + i] : a;
+}
+function riempimento(i) {                           // colore della zona i nel modo corrente, o null
+  if (modo === 'tempi' && origine >= 0 && prima) {
+    const m = minutiDa(i);
+    return i === origine || m === 255 ? null : BLU[classe(m, TEMPI)];
+  }
+  if (modo === 'guasto' && S) {
+    if (origine < 0) { const n = S.danni_da[i]; return n > 0 && T >= S.pronta_s[i] ? ARANCIO[classe(n, DANNI)] : null; }
+    if (!prima || !dopo || i === origine) return null;
+    const a = prima[origine * Z + i], b = dopo[origine * Z + i];
+    if (a === 255) return null;
+    if (b === 255) return css('--crit');
+    return b - a > 5 ? ARANCIO[classe(b - a, RITARDI)] : null;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- disegno
+function disegna() {
+  c2.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c2.fillStyle = css('--bg'); c2.fillRect(0, 0, W, H);
+  c2.setTransform(k * dpr, 0, 0, -k * dpr, (W / 2 - cx * k) * dpr, (H / 2 + cy * k) * dpr);
+  const px = 1 / k, pieno = modo !== 'rete';
+  for (let i = 0; i < Z; i++) { const f = riempimento(i); if (f) { c2.fillStyle = f; c2.globalAlpha = .82; c2.fill(esagoni[i]); } }
+  c2.globalAlpha = 1;
+  if (k > 0.035) { c2.strokeStyle = 'rgba(255,255,255,.07)'; c2.lineWidth = px; for (const e of esagoni) c2.stroke(e); }
+  c2.lineCap = 'round';
+  const ingr = Math.max(1, Math.min(2.2, k / 0.03));
+  for (const [t, , larg] of TIPI.slice().reverse()) {
+    if (!acceso[t]) continue;
+    if (t === 'piedi' && k < 0.03) continue;                 // i cambi a piedi si vedono solo da vicino
+    const minore = t === 'bus' || t === 'cotral' || t === 'piedi', spess = j => larg * (pieno && !minore ? .7 : 1) * [0.6, 1, 1.6][forme[t].length === 1 ? 1 : j] * ingr * px;
+    if (pieno && !minore) { c2.strokeStyle = css('--bg'); c2.globalAlpha = .85; forme[t].forEach((p, j) => { c2.lineWidth = spess(j) + 2.2 * px; c2.stroke(p); }); }
+    c2.strokeStyle = pieno ? '#fff' : css('--' + t);
+    c2.globalAlpha = pieno ? (minore ? .13 : t === 'metro' ? .95 : .7) : t === 'bus' || t === 'cotral' ? .5 : t === 'piedi' ? .8 : 1;
+    if (t === 'piedi') c2.setLineDash([3 * px, 3 * px]);
+    forme[t].forEach((p, j) => { c2.lineWidth = spess(j); c2.stroke(p); });
+    c2.setLineDash([]);
+  }
+  c2.globalAlpha = 1;
+  if (S && S.geo && T >= 0) {                                // che cosa è chiuso
+    const g = S.geo.segmenti; c2.beginPath();
+    for (let i = 0; i < g.length; i += 4) { c2.moveTo(g[i], g[i + 1]); c2.lineTo(g[i + 2], g[i + 3]); }
+    c2.strokeStyle = '#fff'; c2.lineWidth = 9 * px; c2.stroke(); c2.strokeStyle = css('--crit'); c2.lineWidth = 5.5 * px; c2.stroke();
+  }
+  if (S && flusso >= 0) {
+    const f = S.flussi[flusso], traccia = (tratti, sotto) => { for (const tr of tratti) { c2.beginPath(); for (let i = 0; i < tr.p.length; i += 2) c2[i ? 'lineTo' : 'moveTo'](tr.p[i], tr.p[i + 1]); sotto(tr); c2.stroke(); } };
+    c2.lineJoin = 'round';
+    traccia(f.disegno_prima || [], () => { c2.strokeStyle = css('--bg'); c2.lineWidth = 6.5 * px; });
+    c2.setLineDash([7 * px, 6 * px]); traccia(f.disegno_prima || [], () => { c2.strokeStyle = '#fff'; c2.lineWidth = 3 * px; }); c2.setLineDash([]);
+    traccia(f.disegno_dopo || [], () => { c2.strokeStyle = '#fff'; c2.lineWidth = 9 * px; });
+    traccia(f.disegno_dopo || [], tr => { c2.setLineDash(tr.t === 'piedi' ? [2.5 * px, 4 * px] : []); c2.strokeStyle = COLORE_PERCORSO[tr.t]; c2.lineWidth = 5 * px; }); c2.setLineDash([]);
+    c2.strokeStyle = '#fff'; c2.lineWidth = 2.5 * px; c2.stroke(esagoni[f.a_zona]);
+  }
+  if (origine >= 0) { c2.strokeStyle = '#fff'; c2.lineWidth = 2.5 * px; c2.stroke(esagoni[origine]); }
+  if (sotto >= 0 && sotto !== origine) { c2.strokeStyle = 'rgba(255,255,255,.6)'; c2.lineWidth = 1.5 * px; c2.stroke(esagoni[sotto]); }
+  // punti e nomi: in pixel
+  c2.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const sfondo = css('--bg'), occupati = [];
+  const scrivi = (testo, sx, sy, forte) => {               // un nome, se non copre un altro nome
+    c2.font = (forte ? '600 12.5px' : '11.5px') + ' system-ui,Segoe UI,Arial';
+    const w = c2.measureText(testo).width, q = [sx, sy - 11, sx + w, sy + 4];
+    if (!forte && occupati.some(o => q[0] < o[2] + 4 && q[2] > o[0] - 4 && q[1] < o[3] && q[3] > o[1])) return;
+    occupati.push(q); c2.lineWidth = forte ? 4 : 3; c2.strokeStyle = sfondo; c2.strokeText(testo, sx, sy); c2.fillStyle = forte ? '#fff' : '#e7eaee'; c2.fillText(testo, sx, sy);
+  };
+  if (origine >= 0) { const [sx, sy] = aSchermo(R.zone[origine].x, R.zone[origine].y); scrivi(R.zone[origine].n, sx + lato * k + 4, sy + 4, true); }
+  if (S && flusso >= 0) { const z = R.zone[S.flussi[flusso].a_zona], [sx, sy] = aSchermo(z.x, z.y); scrivi(z.n, sx + lato * k + 4, sy + 4, true); }
+  if (k > 0.012) for (const [x, y, n, t] of R.stazioni) {
+    if (!acceso[t]) continue;
+    const [sx, sy] = aSchermo(x, y); if (sx < -50 || sy < -20 || sx > W + 50 || sy > H + 20) continue;
+    const r = t === 'metro' ? 3.6 : 3;
+    c2.beginPath(); c2.arc(sx, sy, r, 0, 7); c2.fillStyle = pieno ? '#fff' : css('--' + t); c2.fill(); c2.lineWidth = 1.5; c2.strokeStyle = sfondo; c2.stroke();
+    if (k > (t === 'metro' ? 0.05 : 0.08)) scrivi(n, sx + 7, sy + 4, false);
+  }
+  if (S && S.geo && S.geo.fermate.length && T >= 0) {
+    const f = S.geo.fermate, [mx, my] = aSchermo(f.reduce((a, q) => a + q[0], 0) / f.length, f.reduce((a, q) => a + q[1], 0) / f.length);
+    const raggio = Math.max(16, ...f.map(q => { const [sx, sy] = aSchermo(q[0], q[1]); return Math.hypot(sx - mx, sy - my) + 12; }));
+    if (T < 6) for (const fase of [0, .5]) {                 // l'onda della segnalazione
+      const u = ((T / 1.6 + fase) % 1), rr = raggio + u * 90; c2.beginPath(); c2.arc(mx, my, rr, 0, 7); c2.strokeStyle = css('--crit'); c2.globalAlpha = (1 - u) * .8; c2.lineWidth = 3; c2.stroke(); c2.globalAlpha = 1;
+    }
+    if (raggio < Math.min(W, H) / 2) {                       // un cerchio attorno a ciò che è chiuso, con il nome
+      c2.beginPath(); c2.arc(mx, my, raggio, 0, 7); c2.strokeStyle = sfondo; c2.lineWidth = 5; c2.stroke(); c2.strokeStyle = css('--crit'); c2.lineWidth = 2.5; c2.stroke();
+      scrivi('chiuso: ' + S.guasto.nome, mx + raggio + 7, my + 4, true);
+    }
+    for (const [x, y] of f) {
+      const [sx, sy] = aSchermo(x, y); c2.beginPath(); c2.moveTo(sx - 4.5, sy - 4.5); c2.lineTo(sx + 4.5, sy + 4.5); c2.moveTo(sx + 4.5, sy - 4.5); c2.lineTo(sx - 4.5, sy + 4.5);
+      c2.strokeStyle = '#fff'; c2.lineWidth = 5; c2.stroke(); c2.strokeStyle = css('--crit'); c2.lineWidth = 2.5; c2.stroke();
+    }
+  }
+}
+let atteso = false;
+const ridisegna = () => { if (!atteso) { atteso = true; requestAnimationFrame(() => { atteso = false; disegna(); }); } };
+function misura() { const r = box.getBoundingClientRect(); dpr = window.devicePixelRatio || 1; W = r.width; H = r.height; tela.width = Math.round(W * dpr); tela.height = Math.round(H * dpr); ridisegna(); }
+
+// ---------------------------------------------------------------- gesti: trascina, pizzica, rotella, tocco
+const dita = new Map(); let mosso = 0, pizzico = 0;
+function zoomSu(sx, sy, f) { const [mx, my] = aMetri(sx, sy); k = Math.max(0.004, Math.min(0.6, k * f)); cx = mx - (sx - W / 2) / k; cy = my + (sy - H / 2) / k; ridisegna(); }
+tela.addEventListener('pointerdown', e => { tela.setPointerCapture(e.pointerId); dita.set(e.pointerId, [e.offsetX, e.offsetY]); mosso = 0; pizzico = 0; tela.classList.add('presa'); });
+tela.addEventListener('pointermove', e => {
+  const p = dita.get(e.pointerId);
+  if (!p) { if (e.pointerType === 'mouse') indica(e.offsetX, e.offsetY); return; }
+  const dx = e.offsetX - p[0], dy = e.offsetY - p[1]; dita.set(e.pointerId, [e.offsetX, e.offsetY]);
+  if (dita.size === 1) { cx -= dx / k; cy += dy / k; mosso += Math.abs(dx) + Math.abs(dy); ridisegna(); }
+  else if (dita.size === 2) {
+    const [a, b] = [...dita.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    if (pizzico) zoomSu((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, d / pizzico);
+    pizzico = d; mosso = 99;
+  }
+});
+const lascia = e => { if (dita.delete(e.pointerId) && dita.size === 0) { tela.classList.remove('presa'); if (mosso < 6 && e.type === 'pointerup') tocca(e.offsetX, e.offsetY); else ricorda(); } pizzico = 0; };
+tela.addEventListener('pointerup', lascia); tela.addEventListener('pointercancel', lascia);
+tela.addEventListener('pointerleave', () => { sotto = -1; punta.style.display = 'none'; ridisegna(); });
+tela.addEventListener('wheel', e => { e.preventDefault(); zoomSu(e.offsetX, e.offsetY, Math.exp(-e.deltaY * 0.0015)); }, {passive: false});
+document.getElementById('piu').onclick = () => zoomSu(W / 2, H / 2, 1.5);
+document.getElementById('meno').onclick = () => zoomSu(W / 2, H / 2, 1 / 1.5);
+document.getElementById('tutto').onclick = () => { const m = modo; modo = 'rete'; tutto(); modo = m; ridisegna(); };
+
+const punta = document.getElementById('punta');
+function valore(i) {                                // che cosa dire della zona i nel modo corrente
+  const n = '<b>' + esc(R.zone[i].n) + '</b>';
+  if (modo === 'tempi' && origine >= 0 && prima && i !== origine) {
+    const m = minutiDa(i), a = prima[origine * Z + i];
+    return n + '<br>' + (m === 255 ? (a === 255 ? 'non arriva entro ' + D.orizzonte + ' min' : 'con il guasto non arriva entro 3 ore') : m + ' min da ' + esc(R.zone[origine].n));
+  }
+  if (modo === 'guasto' && S) {
+    if (origine < 0) return n + '<br>' + (T >= S.pronta_s[i] ? fmt(S.danni_da[i]) + ' collegamenti danneggiati da qui' : 'in calcolo…');
+    if (prima && dopo && i !== origine) {
+      const a = prima[origine * Z + i], b = dopo[origine * Z + i];
+      if (a === 255) return n + '<br>non collegata entro ' + D.orizzonte + ' min anche senza guasto';
+      return n + '<br>' + (b === 255 ? 'prima ' + a + ' min, ora non arriva entro 3 ore' : 'prima ' + a + ' min, ora ' + b + ' min (' + (b - a > 0 ? '+' : '') + (b - a) + ')');
+    }
+  }
+  return n;
+}
+function indica(sx, sy) {
+  const [mx, my] = aMetri(sx, sy), i = zonaIn(mx, my);
+  if (i !== sotto) { sotto = i; ridisegna(); }
+  if (i < 0) { punta.style.display = 'none'; return; }
+  punta.innerHTML = valore(i); punta.style.display = 'block';
+  const w = punta.offsetWidth; punta.style.left = Math.max(4, Math.min(W - w - 4, sx + 14)) + 'px'; punta.style.top = Math.max(4, sy - 44) + 'px';
+}
+function tocca(sx, sy) { if (film) return; const [mx, my] = aMetri(sx, sy), i = zonaIn(mx, my); scegli(i === origine ? -1 : i); }
+function scegli(i, nuovoModo, f = -1) {
+  origine = i; flusso = f; if (nuovoModo) modo = nuovoModo; else if (i >= 0 && modo === 'rete') modo = 'tempi';
+  bottoni(); legenda(); zona(); ridisegna(); ricorda();
+  document.querySelectorAll('.flusso').forEach(b => b.setAttribute('aria-pressed', +b.dataset.i === flusso));
+}
+function ricorda() { try { history.replaceState(null, '', '#' + [modo, origine, flusso, Math.round(cx), Math.round(cy), k.toFixed(5), conGuasto ? 1 : 0].join(',')); } catch (e) {} }
+function ritrova() {
+  const v = location.hash.slice(1).split(','); if (v.length !== 7 || !MODI.some(m => m[0] === v[0])) return false;
+  modo = v[0]; origine = Math.min(+v[1], Z - 1); flusso = S && S.flussi && +v[2] < S.flussi.length ? +v[2] : -1; cx = +v[3]; cy = +v[4]; k = +v[5]; conGuasto = v[6] === '1' && !!S; return true;
+}
+
+// ---------------------------------------------------------------- comandi e legenda
+function bottoni() {
+  document.getElementById('modi').innerHTML = MODI.map(([m, t]) => `<button data-m="${m}" aria-pressed="${m === modo}">${t}</button>`).join('');
+  document.getElementById('strati').innerHTML = TIPI.filter(([t]) => t === 'piedi' ? R.piedi.length : (R.linee[t] || []).length)
+    .map(([t, n]) => `<button data-t="${t}" aria-pressed="${acceso[t]}"><i style="background:${modo === 'rete' ? 'var(--' + t + ')' : '#fff'}"></i>${n}</button>`).join('');
+}
+document.getElementById('modi').onclick = e => { const b = e.target.closest('button'); if (b && !film) { modo = b.dataset.m; if (modo !== 'guasto') flusso = -1; bottoni(); legenda(); zona(); ridisegna(); ricorda(); } };
+document.getElementById('strati').onclick = e => { const b = e.target.closest('button'); if (b) { acceso[b.dataset.t] = !acceso[b.dataset.t]; bottoni(); ridisegna(); } };
+function legenda() {
+  const L = document.getElementById('legenda'), scala = (col, sog) => '<div class="scala">' + sog.map((s, i) => `<span><i style="background:${col[i]}"></i>${s[1]}</span>`).join('') + '</div>';
+  if (modo === 'rete') L.innerHTML = '<b>La rete di ' + esc(D.giorno) + '</b>' + (film ? 'Metro in blu, treni in arancione, tram in verde, bus in grigio.' : 'Linea più spessa = più corse nel giorno. Tocca una zona per vedere dove si arriva da lì.');
+  else if (modo === 'tempi') L.innerHTML = origine < 0 ? '<b>Tempi da una zona</b>Tocca una zona: la mappa si colora con i minuti per arrivare a tutte le altre.' :
+    '<b>Minuti da ' + esc(R.zone[origine].n) + ', partendo alle ' + ora(D.partenza) + (S ? (conGuasto ? ' · con il guasto' : ' · senza guasto') : '') + '</b>' + scala(BLU.concat([css('--bg')]), TEMPI.concat([[0, 'non arriva']])) +
+    (S ? '<div style="margin-top:6px"><button id="cambia" style="border:1px solid var(--line);border-radius:7px;padding:3px 9px">' + (conGuasto ? 'Mostra senza guasto' : 'Mostra con il guasto') + '</button></div>' : '');
+  else L.innerHTML = origine < 0 ? '<b>Collegamenti danneggiati da ogni zona</b>' + scala(ARANCIO, DANNI) + '<div style="margin-top:5px;color:var(--muted)">In rosso ciò che è chiuso. Tocca una zona per vedere dove arriva più tardi.</div>' :
+    '<b>Minuti in più da ' + esc(R.zone[origine].n) + '</b>' + scala(ARANCIO.concat([css('--crit')]), RITARDI.concat([[0, 'non arriva più']])) +
+    (flusso >= 0 ? '<div style="margin-top:5px;color:var(--muted)">Linea piena: il percorso con il guasto. Tratteggio: quello di prima.</div>' : '');
+  const b = document.getElementById('cambia'); if (b) b.onclick = () => { conGuasto = !conGuasto; legenda(); ridisegna(); ricorda(); };
+}
+
+// ---------------------------------------------------------------- pannello
+function zona() {
+  const el = document.getElementById('zona'); if (!el) return;
+  if (origine < 0) { el.style.display = 'none'; return; }
+  const z = R.zone[origine]; let h = '<h2>' + esc(z.n) + '</h2>';
+  if (prima) {
+    const riga = m => { let a = 0, b = 0, c = 0; for (let j = 0; j < Z; j++) { const v = m[origine * Z + j]; if (j === origine || v === 255) continue; if (v <= 30) a++; if (v <= 60) b++; c++; } return [a, b, c]; };
+    const [a, b, c] = riga(prima);
+    h += `<div class="sotto">Senza guasti, partendo alle ${ora(D.partenza)}: ${fmt(a)} zone entro 30 minuti, ${fmt(b)} entro un'ora, ${fmt(c)} entro ${D.orizzonte} minuti (su ${fmt(Z - 1)}).</div>`;
+    if (S && dopo) {
+      const peggio = []; let perse = 0;
+      for (let j = 0; j < Z; j++) { const u = prima[origine * Z + j], v = dopo[origine * Z + j]; if (j === origine || u === 255) continue; if (v === 255) perse++; else if (v - u > 5) peggio.push([v - u, j, u, v]); }
+      peggio.sort((p, q) => q[0] - p[0]);
+      h += `<div style="margin-top:6px">Con il guasto: <b>${fmt(peggio.length + perse)}</b> collegamenti da qui peggiorano di oltre 5 minuti${perse ? ', ' + fmt(perse) + ' non arrivano più' : ''}.</div>`;
+      if (peggio.length) h += '<ul>' + peggio.slice(0, 5).map(p => `<li>${esc(R.zone[p[1]].n)}: da ${p[2]} a ${p[3]} min</li>`).join('') + '</ul>';
+    }
+  }
+  el.innerHTML = h + '<button id="via">Togli la zona scelta</button>'; el.style.display = 'block';
+  document.getElementById('via').onclick = () => scegli(-1);
+}
+function pannello() {
+  const P = document.getElementById('pannello'), c = R.conta; let h = '';
+  if (!S) {
+    h += `<h1>La rete multimodale di Roma</h1><div class="sotto">Orari di ${esc(D.giorno)}, tutti i gestori insieme</div>
+<div class="numeri"><div class="numero"><b>${fmt(c.fermate)}</b><span>fermate e stazioni</span></div><div class="numero"><b>${fmt(c.metro + c.treni + c.tram + c.bus + c.cotral)}</b><span>tratti fra due fermate</span></div><div class="numero"><b>${fmt(c.piedi)}</b><span>cambi a piedi</span></div></div>
+<div id="zona" class="zona" style="display:none"></div>
+<details open><summary>Che cosa si vede</summary><ul class="piano">
+<li><b>Le linee</b>: ogni tratto percorso da almeno una corsa nel giorno. Metro ${fmt(c.metro)} tratti, treni ${fmt(c.treni)}, tram ${fmt(c.tram)}, bus di Roma ${fmt(c.bus)}, bus Cotral ${fmt(c.cotral)}.</li>
+<li><b>I cambi a piedi</b> (da accendere, si vedono da vicino): dentro le stazioni e fra fermate vicine.</li>
+<li><b>Le zone</b>: ${fmt(c.zone)} esagoni di 1 km. I collegamenti possibili sono ${fmt(c.zone * (c.zone - 1))}: non si disegnano tutti insieme, si chiedono toccando una zona.</li></ul></details>
+<details><summary>Che cosa questa mappa non sa</summary><p class="nota">Sono orari, non il giorno reale: niente ritardi né traffico. I tempi valgono per chi parte alle ${ora(D.partenza)} e arrivano fino a ${D.orizzonte} minuti. Le linee sono dritte da fermata a fermata, non il percorso sulla strada. Non ci sono persone: ogni collegamento pesa uguale.</p></details>`;
+  } else {
+    const g = S.guasto, r = vis(T_QUADRO) || !film ? S.quadro : null, p = S.posti && !S.posti.errore && (!film || vis(S.posti.pronto_dopo_s)) ? S.posti : null;
+    if (T < 0) h += `<h1>Rete regolare</h1><div class="sotto">orari di ${esc(S.giorno_scritto)} · ore ${ora(g.inizio)}</div><span class="stato calma">nessuna criticità segnalata</span>
+<div class="numeri"><div class="numero"><b>0</b><span>collegamenti danneggiati</span></div><div class="numero"><b>—</b><span>ritardo medio di chi è colpito</span></div><div class="numero"><b>0</b><span>non arrivano entro 3 ore</span></div></div>`;
+    else {
+      h += `<h1>${esc(g.nome)}</h1><div class="sotto">${esc(g.tipo_scritto)} · orari di ${esc(S.giorno_scritto)} · dalle ${ora(g.inizio)} per ${fmt(S.minuti)} minuti ipotizzati</div><span class="stato${film ? ' allarme' : ''}">${film ? 'segnalazione ricevuta: risposta in calcolo' : esc(S.stato)}</span>`;
+      if (S.quadro) h += `<div class="numeri"><div class="numero"><b id="conta">${fmt(r ? r.danneggiate : danniFino())}</b><span>collegamenti danneggiati${r ? ' (' + fmt(100 * r.danneggiate / r.coppie, 1) + '%)' : ''}</span></div><div class="numero"><b>${r ? fmt(r.minuti_medi, 1) + ' min' : '…'}</b><span>ritardo medio di chi è colpito</span></div><div class="numero"><b>${r ? fmt(r.isolate) : '…'}</b><span>non arrivano entro 3 ore</span></div></div>`;
+      h += '<div class="orologi">' + S.orologi.filter(o => vis(o.pronto_dopo_s)).map(o => `<span><b>${durata(o.pronto_dopo_s)}</b> ${esc(o.passo)}</span>`).join('') + '</div>';
+    }
+    if (S.finita && S.pronta_s) h += film ? '<button class="film ferma" id="film">■ Ferma e mostra la risposta completa</button>' : '<button class="film" id="film">▶ Rivedi dal vivo: dalla rete regolare alla risposta</button>';
+    h += '<div id="zona" class="zona" style="display:none"></div>';
+    if (S.flussi && S.flussi.length && vis(S.flussi_pronti_dopo_s)) h += '<details open><summary><span>Cosa dire ai viaggiatori</span></summary>' + S.flussi.map((f, i) =>
+      `<button class="flusso" data-i="${i}" aria-pressed="${i === flusso}"><span class="tempi">${fmt(f.minuti_prima)} → <b>${f.minuti_dopo == null ? 'non arriva' : fmt(f.minuti_dopo) + ' min'}</b></span><b>${esc(f.da)} → ${esc(f.a)}</b><ol>${f.passi.map(x => '<li>' + esc(x) + '</li>').join('')}</ol></button>`).join('') +
+      '<p class="nota">Tocca un collegamento per vederlo sulla mappa. Sono quelli fra le zone con più passaggi di mezzi: non abbiamo dati di domanda.</p></details>';
+    if (r && S.linee_usate) {
+      const m = Math.max(...S.linee_usate.slice(0, 8).map(x => x[1]));
+      h += '<details open><summary><span>Dove va la gente</span></summary><div class="barre">' + S.linee_usate.slice(0, 8).map(([n, v]) => `<span>${esc(n)}</span><i style="width:${100 * v / m}%"></i><span class="v">${fmt(v)}</span>`).join('') +
+        '</div><p class="nota">Collegamenti che ora passano da quella linea e prima no.' + (p ? ` Con ${fmt(p.persone)} persone sui treni tagliati (ipotesi), ${fmt(p.persone_rimandate)} trovano un mezzo pieno; le linee più in difficoltà: ${p.linee_piene.slice(0, 3).map(x => esc(x.linea)).join(', ')}.` : '') + '</p></details>';
+    }
+    if (p && S.navette && S.navette.length) {
+      const base = p.minuti_persona;
+      h += '<details open><summary><span>Dove mettere i bus sostitutivi<span class="etichetta">ipotesi su persone e posti</span></span></summary><table><tr><th>Ripartizione</th><th class="n">minuti persi</th><th class="n">pronta dopo</th></tr>' +
+        `<tr><td>nessuna navetta</td><td class="n">${fmt(base)}</td><td class="n">${durata(p.pronto_dopo_s)}</td></tr>` +
+        S.navette.map(x => x.errore ? `<tr><td>${esc(x.bus || x.nome)}</td><td colspan="2">${esc(x.errore)}</td></tr>` : x.minuti_persona == null || !vis(x.pronto_dopo_s) ? `<tr><td>${esc(x.bus.replace(/=/g, ': ').replace(/,/g, ' + '))} bus</td><td colspan="2" class="n">in calcolo…</td></tr>` :
+          `<tr><td>${esc(x.bus.replace(/=/g, ': ').replace(/,/g, ' + '))} bus</td><td class="n"><b>${fmt(100 * (x.minuti_persona / base - 1), 1)}%</b></td><td class="n">${durata(x.pronto_dopo_s)}</td></tr>`).join('') +
+        `</table><p class="nota">${esc(S.navette_nota || '')}</p></details>`;
+    }
+    const sc = (S.scenari || []).filter(x => x.danneggiate != null && vis(x.pronto_dopo_s));
+    if (sc.length) h += '<details' + (film ? ' open' : '') + '><summary><span>Se dura di più o di meno</span></summary><table><tr><th>Durata</th><th class="n">danneggiati</th><th class="n">ritardo medio</th><th class="n">non arrivano</th></tr>' +
+      sc.map(x => `<tr><td>${fmt(x.minuti)} min</td><td class="n">${fmt(x.danneggiate)}</td><td class="n">${fmt(x.minuti_medi, 1)} min</td><td class="n">${fmt(x.isolate)}</td></tr>`).join('') + '</table></details>';
+    if (T >= 0) h += `<details${film ? ' open' : ''}><summary><span>Che cosa è fermo</span></summary><p class="nota">${g.parti.map(x => esc(x.tipo_scritto) + ': ' + esc(x.nome)).join('; ')}. Corse toccate: ${fmt(g.corse)} (${g.linee.map(x => esc(x[0]) + ' ' + fmt(x[1])).join(', ')}).</p></details>`;
+    const pr = S.preparazione;
+    if (!film) h += `<details><summary><span>Che cosa questa pagina non sa</span></summary><p class="nota">Conta collegamenti fra zone di 1 km, tutti con lo stesso peso: non persone. Le persone compaiono solo nei posti e nelle navette e sono un'ipotesi. Sono orari, non il giorno reale: niente ritardi né traffico, nessun flusso in tempo reale collegato. La durata è data. Tutti sanno del guasto e prendono l'alternativa più veloce.</p>
+<p class="nota">Tempi misurati in questo calcolo (${esc(S.macchina)}), dal momento in cui il guasto è stato scritto. Prima del guasto, una volta al mattino: rete ${durata(pr.rete_s)}, guasti possibili ${durata(pr.catalogo_s)}, viaggi senza guasti ${durata(pr.base_s)}. «Rivedi dal vivo» ripete questo calcolo con i suoi tempi: non ne fa uno nuovo.</p></details>`;
+    else h += '<p class="nota">Si rivede un calcolo già fatto, con i tempi misurati allora. Fino al quadro della città il tempo è quello reale, poi è accelerato.</p>';
+  }
+  P.innerHTML = h;
+  const bf = document.getElementById('film'); if (bf) bf.onclick = () => film ? fermaFilm() : avviaFilm();
+  P.querySelectorAll('.flusso').forEach(b => b.onclick = () => { const f = S.flussi[+b.dataset.i]; if (f.da_zona != null) { const z = R.zone[f.da_zona], w = R.zone[f.a_zona]; cx = (z.x + w.x) / 2; cy = (z.y + w.y) / 2; k = Math.min(0.09, Math.min(W, H) / (Math.hypot(z.x - w.x, z.y - w.y) * 1.8 + 3000)); scegli(f.da_zona, 'guasto', +b.dataset.i); box.scrollIntoView({block: 'nearest'}); } });
+  zona();
+}
+
+// ---------------------------------------------------------------- avvio
+new ResizeObserver(misura).observe(box);
+misura(); if (!ritrova()) tutto(); bottoni(); legenda(); pannello(); ridisegna();
+if (S && !S.finita) setTimeout(() => location.reload(), 4000);        // i blocchi arrivano man mano: la pagina si rilegge da sola
+(async () => {
+  try { prima = await apri(D.prima); if (S && S.dopo) dopo = await apri(S.dopo); }
+  catch (e) { document.getElementById('legenda').insertAdjacentHTML('beforeend', '<div style="color:var(--crit);margin-top:5px">Questo browser non apre le tabelle dei tempi: la rete si vede, i tempi no.</div>'); }
+  zona(); ridisegna();
+})();
+</script>
+</body>
+</html>
