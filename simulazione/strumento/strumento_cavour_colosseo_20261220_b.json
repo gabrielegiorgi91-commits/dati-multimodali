@@ -1,0 +1,52 @@
+{
+  "descrizione": "Esempio dal vivo con la pagina a mappa: metro B chiusa fra Cavour e Colosseo, martedì 15/12 alle 8, con posti e tre ripartizioni di navette (strumento_cavour_colosseo_20261220_b)",
+  "giorno": "20261215",
+  "ora": 8,
+  "minuti": 120,
+  "guasto": [
+    "tratta|urban|metro|CAVOUR|COLOSSEO"
+  ],
+  "scenari": [
+    60,
+    180
+  ],
+  "flussi": 5,
+  "posti": "centrale",
+  "passo_min": 10,
+  "navette": {
+    "nota": "Navette per la metro B chiusa fra Cavour e Colosseo. Fermate: quelle del 75 verso sud più vicine alle stazioni. Tempi fra le fermate: mediana delle corse del 75 nella finestra, usata nei due versi. Tutto il resto è ipotesi modificabile.",
+    "linea_dei_tempi": "urban:75",
+    "posti": 97,
+    "sosta_capolinea_min": 3,
+    "inizio_min_dopo": 15,
+    "percorsi": {
+      "Cavour-Colosseo": [
+        "urban:72063",
+        "urban:20389"
+      ],
+      "Termini-Colosseo": [
+        "urban:70240",
+        "urban:72063",
+        "urban:20389"
+      ],
+      "Termini-Circo Massimo": [
+        "urban:70240",
+        "urban:72063",
+        "urban:20389",
+        "urban:70747"
+      ],
+      "Termini-Piramide": [
+        "urban:70240",
+        "urban:72063",
+        "urban:20389",
+        "urban:70747",
+        "urban:70754"
+      ]
+    }
+  },
+  "ripartizioni": [
+    "Cavour-Colosseo=4,Termini-Colosseo=4",
+    "Termini-Colosseo=8",
+    "Termini-Piramide=8"
+  ]
+}
