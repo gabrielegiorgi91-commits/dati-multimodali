@@ -6,7 +6,7 @@
 <title>Rete multimodale di Roma</title>
 <style>
 :root{color-scheme:dark;--bg:#101317;--panel:#171b20;--card:#1e2329;--line:#2c333b;--text:#efefef;--muted:#9aa3ad;
---metro:#338ced;--treni:#e76624;--tram:#00a888;--bus:#aab2bb;--cotral:#6f7883;--piedi:#59626c;--crit:#eb6263;--accent:#338ced}
+--metro:#338ced;--treni:#e76624;--tram:#00a888;--bus:#aab2bb;--cotral:#6f7883;--piedi:#9887ef;--crit:#eb6263;--accent:#338ced}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,"Segoe UI",Roboto,Arial,sans-serif}
@@ -111,7 +111,7 @@ const esc = t => String(t).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', 
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
 // ---------------------------------------------------------------- dati
-const TIPI = [['metro', 'Metro', 3.2], ['treni', 'Treni', 1.9], ['tram', 'Tram', 1.8], ['bus', 'Bus di Roma', 0.9], ['cotral', 'Bus Cotral', 0.9], ['piedi', 'Cambi a piedi', 0.6]];
+const TIPI = [['metro', 'Metro', 3.2], ['treni', 'Treni', 1.9], ['tram', 'Tram', 1.8], ['piedi', 'Cambi a piedi', 1.1], ['bus', 'Bus di Roma', 0.9], ['cotral', 'Bus Cotral', 0.9]];
 const acceso = {metro: true, treni: true, tram: true, bus: true, cotral: true, piedi: false};
 const forme = {};                                   // tipo -> [Path2D delle linee con poche, medie, tante corse]
 for (const [k] of TIPI) {
@@ -224,14 +224,14 @@ function disegna() {
   c2.globalAlpha = 1;
   if (k > 0.035) { c2.strokeStyle = 'rgba(255,255,255,.07)'; c2.lineWidth = px; for (const e of esagoni) c2.stroke(e); }
   c2.lineCap = 'round';
-  const ingr = Math.max(1, Math.min(2.2, k / 0.03));
+  const ingr = Math.max(1, Math.min(1.5, k / 0.04));
   for (const [t, , larg] of TIPI.slice().reverse()) {
     if (!acceso[t]) continue;
-    if (t === 'piedi' && k < 0.03) continue;                 // i cambi a piedi si vedono solo da vicino
+    if (t === 'piedi' && k < 0.05) continue;                 // i cambi a piedi si vedono solo da vicino
     const minore = t === 'bus' || t === 'cotral' || t === 'piedi', spess = j => larg * (pieno && !minore ? .7 : 1) * [0.6, 1, 1.6][forme[t].length === 1 ? 1 : j] * ingr * px;
     if (pieno && !minore) { c2.strokeStyle = css('--bg'); c2.globalAlpha = .85; forme[t].forEach((p, j) => { c2.lineWidth = spess(j) + 2.2 * px; c2.stroke(p); }); }
-    c2.strokeStyle = pieno ? '#fff' : css('--' + t);
-    c2.globalAlpha = pieno ? (minore ? .13 : t === 'metro' ? .95 : .7) : t === 'bus' || t === 'cotral' ? .5 : t === 'piedi' ? .8 : 1;
+    c2.strokeStyle = pieno && t !== 'piedi' ? '#fff' : css('--' + t);
+    c2.globalAlpha = t === 'piedi' ? .9 : pieno ? (minore ? .13 : t === 'metro' ? .95 : .7) : t === 'bus' || t === 'cotral' ? .5 : 1;
     if (t === 'piedi') c2.setLineDash([3 * px, 3 * px]);
     forme[t].forEach((p, j) => { c2.lineWidth = spess(j); c2.stroke(p); });
     c2.setLineDash([]);
@@ -354,7 +354,7 @@ function ritrova() {
 function bottoni() {
   document.getElementById('modi').innerHTML = MODI.map(([m, t]) => `<button data-m="${m}" aria-pressed="${m === modo}">${t}</button>`).join('');
   document.getElementById('strati').innerHTML = TIPI.filter(([t]) => t === 'piedi' ? R.piedi.length : (R.linee[t] || []).length)
-    .map(([t, n]) => `<button data-t="${t}" aria-pressed="${acceso[t]}"><i style="background:${modo === 'rete' ? 'var(--' + t + ')' : '#fff'}"></i>${n}</button>`).join('');
+    .map(([t, n]) => `<button data-t="${t}" aria-pressed="${acceso[t]}"><i style="background:${modo === 'rete' || t === 'piedi' ? 'var(--' + t + ')' : '#fff'}"></i>${n}</button>`).join('');
 }
 document.getElementById('modi').onclick = e => { const b = e.target.closest('button'); if (b && !film) { modo = b.dataset.m; if (modo !== 'guasto') flusso = -1; bottoni(); legenda(); zona(); ridisegna(); ricorda(); } };
 document.getElementById('strati').onclick = e => { const b = e.target.closest('button'); if (b) { acceso[b.dataset.t] = !acceso[b.dataset.t]; bottoni(); ridisegna(); } };
@@ -398,7 +398,7 @@ function pannello() {
 <div id="zona" class="zona" style="display:none"></div>
 <details open><summary>Che cosa si vede</summary><ul class="piano">
 <li><b>Le linee</b>: ogni tratto percorso da almeno una corsa nel giorno. Metro ${fmt(c.metro)} tratti, treni ${fmt(c.treni)}, tram ${fmt(c.tram)}, bus di Roma ${fmt(c.bus)}, bus Cotral ${fmt(c.cotral)}.</li>
-<li><b>I cambi a piedi</b> (da accendere, si vedono da vicino): dentro le stazioni e fra fermate vicine.</li>
+<li><b>I cambi a piedi</b> (da accendere con il bottone in alto, si vedono avvicinando la mappa): dentro le stazioni e fra fermate vicine.</li>
 <li><b>Le zone</b>: ${fmt(c.zone)} esagoni di 1 km. I collegamenti possibili sono ${fmt(c.zone * (c.zone - 1))}: non si disegnano tutti insieme, si chiedono toccando una zona.</li></ul></details>
 <details><summary>Che cosa questa mappa non sa</summary><p class="nota">Sono orari, non il giorno reale: niente ritardi né traffico. I tempi valgono per chi parte alle ${ora(D.partenza)} e arrivano fino a ${D.orizzonte} minuti. Le linee sono dritte da fermata a fermata, non il percorso sulla strada. Non ci sono persone: ogni collegamento pesa uguale.</p></details>`;
   } else {
