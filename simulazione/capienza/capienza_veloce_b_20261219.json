@@ -1,0 +1,18 @@
+{
+ "descrizione": "Lo stesso calcolo di capienza_cavour_colosseo_20261218_b, rifatto con il motore veloce: deve dare gli stessi numeri. Prova con i mezzi che si riempiono, rifatta con lo stesso numero di persone per ogni viaggio colpito: metro B chiusa fra Cavour e Colosseo dalle 8 alle 10 di martedì 15/12/2026, partenze ogni 10 minuti; senza limite di posti e con tre ipotesi di riempimento",
+ "giorno": "20261215",
+ "caso": "tratta|urban|metro|CAVOUR|COLOSSEO",
+ "ora": 8,
+ "minuti": 120,
+ "passo_min": 10,
+ "prove": [
+  "nessuna",
+  "basso",
+  "centrale",
+  "alto"
+ ],
+ "persone_senza_limite": "centrale",
+ "budget_min": 280,
+ "motore": "veloce",
+ "riferimento": "capienza_cavour_colosseo_20261218_b"
+}
