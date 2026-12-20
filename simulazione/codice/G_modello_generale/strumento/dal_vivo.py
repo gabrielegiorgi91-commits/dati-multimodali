@@ -14,7 +14,8 @@ Che cosa fa, nell'ordine, con l'orologio che parte quando il guasto è stato scr
             del modello generale, con il motore veloce); poi gli stessi conti per le altre durate; poi il percorso nuovo dei
             collegamenti principali;
   livello 2 (facoltativo) i posti sui mezzi e le navette, con capienza/prova_capienza.py: un programma a parte per ogni prova.
-La scheda (scheda.html) e i suoi numeri (scheda.json) si riscrivono a ogni passo: chi la guarda vede arrivare i blocchi.
+La pagina (scheda.html: la mappa della rete con il guasto e i numeri accanto, fatta con mappa.py e mappa_modello.html) e i suoi
+numeri (scheda.json) si riscrivono a ogni passo: chi la guarda vede arrivare i blocchi. scheda_testo.html è la scheda senza mappa.
 
 I numeri sono quelli del modello generale: collegamenti fra zone, non persone; orari, non il giorno reale; durata data.
 Le persone compaiono solo nel livello 2 e sono un'ipotesi dichiarata. Niente qui legge i flussi in tempo reale."""
