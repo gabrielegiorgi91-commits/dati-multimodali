@@ -144,9 +144,14 @@ FERRO_VERSION = {'20261202': '20261203'}
 # is the Sunday timetable plus the evening services of the nights with early closure.
 # 16/12/2026 (night with early closure of the Roma-Viterbo, last trains 19:54 and 20:17): the file has the
 # evening services of those nights (161_10002) and also the normal ones, 20:06-22:20. Out: the normal ones;
-# what is left is the services of Monday 14/12, the same kind of night. To check again on 19 and 21/12.
+# what is left is the services of Monday 14/12, the same kind of night.
+# 19/12 (Saturday) and 21/12 (Monday): the same kind of night (notice of romamobilita.it, post 282391) and the
+# same file as on 18/12. Checked on 21/12: the normal evening services are there too, 161_10031 on both days
+# and 161_10023 on 21/12 only.
 NOT_RUNNING = {('cotral_rail', '20261208'): {'160_9949', '160_10033', '160_10020', '160_10024'},
-               ('cotral_rail', '20261216'): {'161_10023', '161_10031'}}
+               ('cotral_rail', '20261216'): {'161_10023', '161_10031'},
+               ('cotral_rail', '20261219'): {'161_10031'},
+               ('cotral_rail', '20261221'): {'161_10023', '161_10031'}}
 # Trenitalia: weekly versions of github.com/deryclem/trenitalia-gtfs (CC BY 4.0, converted from the
 # official NeTEx), (first service day, publication date). The version of 14/12 starts on 13/12
 # (winter timetable). Checked on the station boards: departures at the scheduled minute, 2-14/12.

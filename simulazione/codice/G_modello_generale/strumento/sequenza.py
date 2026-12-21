@@ -72,6 +72,24 @@ def disegno(net, caso, nuovo=False):
     return dict(nome=caso['nome'], nuovo=nuovo, segmenti=[v for x, y in sorted(seg) for v in (*x, *y)], fermate=[[x, y, n] for n, (x, y) in sorted(nomi.items())])
 
 
+def cosa_dire(net, caso, last, t, quanti, zona):
+    """Il percorso prima e con il guasto dei collegamenti danneggiati principali (dal_vivo.flussi), per chi parte a t."""
+    scelti = flussi(net, last, quanti)
+    cut, _ = net.apply(ready(caso))
+    long = G.router(cut, net.anchors, net.rail_change, horizon=G.AFTER)
+    out = []
+    for i in dict.fromkeys(i for i, _ in scelti):
+        arr0, lab0 = net.search(net.router, i, t)
+        arr1, lab1 = net.search(long, i, t)
+        for j in [j for o, j in scelti if o == i]:
+            _, linee0, disegno0 = percorso(net, lab0, j, t)
+            passi, _, disegno1 = percorso(net, lab1, j, t) if arr1[j] >= 0 else ([], [], [])
+            out.append(dict(da=zona[i], a=zona[j], da_zona=int(i), a_zona=int(j), minuti_prima=round((int(arr0[j]) - t) / 60),
+                            linee_prima=list(dict.fromkeys(linee0)), minuti_dopo=round((int(arr1[j]) - t) / 60) if arr1[j] >= 0 else None,
+                            passi=passi, disegno_prima=disegno0, disegno_dopo=disegno1))
+    return out
+
+
 def regolare(net, t, giorno, testo, titolo='Rete regolare'):
     return dict(regolare=True, partenza=t, evento=dict(ora=ora(t), testo=testo, tipo='regolare'), titolo=titolo, sotto=f'orari di {giorno} · per chi parte alle {ora(t)}',
                 giorno_scritto=giorno, guasto=dict(nome=titolo, inizio=t, parti=[], corse=0, linee=[]), attivi=[], geo=dict(parti=[], riaperte=[]),
@@ -189,19 +207,7 @@ def main(argv=None):
         s['delta'], prec = row['danneggiate'] - prec, row['danneggiate']
         mappe.append(dict(prima=prima[t], dopo=M.impacchetta(M.minuti(last['A'], t))))
         # cosa dire: il percorso nuovo dei collegamenti principali
-        scelti = flussi(net, last, a.flussi)
-        cut, _ = net.apply(ready(caso))
-        long = G.router(cut, net.anchors, net.rail_change, horizon=G.AFTER)
-        s['flussi'] = []
-        for i in dict.fromkeys(i for i, _ in scelti):
-            arr0, lab0 = net.search(net.router, i, t)
-            arr1, lab1 = net.search(long, i, t)
-            for j in [j for o, j in scelti if o == i]:
-                _, linee0, disegno0 = percorso(net, lab0, j, t)
-                passi, _, disegno1 = percorso(net, lab1, j, t) if arr1[j] >= 0 else ([], [], [])
-                s['flussi'].append(dict(da=zona[i], a=zona[j], da_zona=int(i), a_zona=int(j), minuti_prima=round((int(arr0[j]) - t) / 60),
-                                        linee_prima=list(dict.fromkeys(linee0)), minuti_dopo=round((int(arr1[j]) - t) / 60) if arr1[j] >= 0 else None,
-                                        passi=passi, disegno_prima=disegno0, disegno_dopo=disegno1))
+        s['flussi'] = cosa_dire(net, caso, last, t, a.flussi, zona)
         s['flussi_pronti_dopo_s'] = dopo()
         s['orologi'].append(dict(passo='cosa dire ai viaggiatori', pronto_dopo_s=dopo()))
         # ognuno da solo, per vedere quanto pesa averli insieme

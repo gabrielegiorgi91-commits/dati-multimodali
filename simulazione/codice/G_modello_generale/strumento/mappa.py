@@ -2,10 +2,13 @@
 """La mappa della rete multimodale: tutte le linee per tipo di mezzo, i cambi a piedi, le zone e i tempi da ogni zona a tutte le altre.
 
     python mappa.py --date 20261215 --hour 8 --out CARTELLA      -> CARTELLA/mappa_rete.html (una pagina sola, senza niente da scaricare)
+    python mappa.py --date 20261215 --rifai PAGINA.html ...       -> riscrive pagine già calcolate con il modello e i tracciati di adesso
 
 Che cosa c'è dentro la pagina:
   linee     ogni tratto fra due fermate di seguito percorso da almeno una corsa del giorno, con quante corse lo percorrono
             (lo spessore), per tipo: metro, treni (Trenitalia e ferrovie Cotral), tram, bus di Roma, bus Cotral;
+  tracce    il tracciato vero di ogni tratto (strada o binario), se tracciati.py lo ha costruito per quel giorno; altrimenti il
+            tratto è un segmento dritto da fermata a fermata. Serve solo al disegno;
   cambi     i tratti a piedi che il motore può usare: dentro le stazioni e fra fermate vicine;
   zone      gli esagoni di 1 km del modello generale;
   tempi     i minuti del viaggio più veloce da ogni zona a ogni altra per chi parte all'ora data, senza guasti (entro 90 minuti).
@@ -33,6 +36,7 @@ import generale as G  # noqa: E402
 from composition import MACRO, SURFACE  # noqa: E402
 
 MODELLO = QUI / 'mappa_modello.html'
+TRACCIATI = QUI / 'tracciati'   # i tracciati veri delle linee, uno per giorno (tracciati.py)
 MARGINE = 12000                 # m attorno alle zone: quanto della rete regionale si disegna
 TIPI = ('metro', 'treni', 'tram', 'bus', 'cotral')
 
@@ -73,8 +77,9 @@ def minuti(arr, t):
     return np.where(arr < 0, 255, np.clip(m, 0, 254)).astype(np.uint8)
 
 
-def dati_rete(net):
-    """La geometria: linee per tipo, cambi a piedi, stazioni, zone. Tutto in metri interi (generale.xy)."""
+def tratti(net):
+    """I tratti da disegnare: per tipo, {(punto, punto) in ordine: corse che lo percorrono}; e per ognuno la prima corsa che lo percorre
+    (numero della corsa, posizione della prima fermata), da cui tracciati.py prende il tracciato. Punti in metri interi."""
     S = net.base.stops
     pos = {}
 
@@ -88,13 +93,50 @@ def dati_rete(net):
     x0, x1 = min(a for a, _ in zx) - MARGINE, max(a for a, _ in zx) + MARGINE
     y0, y1 = min(b for _, b in zx) - MARGINE, max(b for _, b in zx) + MARGINE
     dentro = lambda q: x0 <= q[0] <= x1 and y0 <= q[1] <= y1
-    seg = {k: Counter() for k in TIPI}
-    for t in net.trips:
+    seg, prima = {k: Counter() for k in TIPI}, {k: {} for k in TIPI}
+    for n, t in enumerate(net.trips):
         k = tipo(t)
-        for a, b in zip(t.stops, t.stops[1:]):
+        for i, (a, b) in enumerate(zip(t.stops, t.stops[1:])):
             pa, pb = p(a.stop), p(b.stop)
             if pa != pb and (dentro(pa) or dentro(pb)):
-                seg[k][(pa, pb) if pa <= pb else (pb, pa)] += 1
+                key = (pa, pb) if pa <= pb else (pb, pa)
+                seg[k][key] += 1
+                prima[k].setdefault(key, (n, i))
+    return seg, prima, p, dentro, pos, zx
+
+
+def leggi_tracciati(date):
+    """I tracciati veri dei tratti, se tracciati.py li ha già costruiti per quel giorno: {tipo: {'x1,y1,x2,y2': [x, y, ...]}}."""
+    f = TRACCIATI / f'tracciati_{date}.json.gz'
+    return json.loads(gzip.decompress(f.read_bytes()).decode('utf-8')) if f.exists() else None
+
+
+def metti_tracciati(rete, date):
+    """Aggiunge alla geometria il tracciato vero di ogni tratto, nello stesso ordine di `linee` (0 = non c'è: si disegna dritto).
+    Senza il file dei tracciati di quel giorno non cambia niente."""
+    T = leggi_tracciati(date)
+    if T:
+        rete['tracce'] = {k: [T['tracce'].get(k, {}).get('%d,%d,%d,%d' % tuple(a[i:i + 4]), 0) for i in range(0, len(a), 5)] for k, a in rete['linee'].items()}
+        rete['tracce_fonte'] = T['fonte']
+    return rete
+
+
+def rifai(pagina_html, date):
+    """Riscrive una pagina già calcolata con il modello di adesso e con i tracciati di quel giorno, senza ricalcolare niente."""
+    vecchia = Path(pagina_html).read_text(encoding='utf-8')
+    m = re.search(r'^const D = (.*);$', vecchia, re.M)
+    if not m:
+        raise ValueError(f'{pagina_html}: dati della pagina non trovati')
+    d = json.loads(m.group(1))
+    metti_tracciati(d['rete'], date)
+    Path(pagina_html).write_text(pagina(d), encoding='utf-8')
+    return len(d['rete'].get('tracce') or {})
+
+
+def dati_rete(net):
+    """La geometria: linee per tipo, cambi a piedi, stazioni, zone. Tutto in metri interi (generale.xy)."""
+    S = net.base.stops
+    seg, _, p, dentro, pos, zx = tratti(net)
     linee = {k: [v for (a, b), n in sorted(c.items()) for v in (*a, *b, n)] for k, c in seg.items()}
     # i cambi a piedi che il motore usa: gli stessi filtri di veloce.Rete
     piedi = set()
@@ -118,8 +160,8 @@ def dati_rete(net):
                 if dentro(q):
                     st.setdefault((bello(S[c.stop]['name']), tipo(t)), q)
     zone = [dict(x=int(round(x)), y=int(round(y)), q=z['q'], r=z['r'], n=n) for (x, y), z, n in zip(zx, net.zones, nomi_zone(net))]
-    return dict(linee=linee, piedi=[v for a, b in sorted(piedi) for v in (*a, *b)], stazioni=[[x, y, n, k] for (n, k), (x, y) in sorted(st.items())],
-                zone=zone, larghezza=G.WIDTH, conta={k: len(c) for k, c in seg.items()} | dict(piedi=len(piedi), fermate=len(pos), zone=net.Z))
+    return metti_tracciati(dict(linee=linee, piedi=[v for a, b in sorted(piedi) for v in (*a, *b)], stazioni=[[x, y, n, k] for (n, k), (x, y) in sorted(st.items())],
+                zone=zone, larghezza=G.WIDTH, conta={k: len(c) for k, c in seg.items()} | dict(piedi=len(piedi), fermate=len(pos), zone=net.Z)), net.date)
 
 
 def pagina(dati):
@@ -139,8 +181,15 @@ def main(argv=None):
     ap.add_argument('--rail-change', type=int, default=300)
     ap.add_argument('--station-profile', choices=('veloce', 'centrale', 'lento'), default='centrale')
     ap.add_argument('--workers', type=int, default=os.cpu_count())
-    ap.add_argument('--out', type=Path, required=True)
+    ap.add_argument('--out', type=Path)
+    ap.add_argument('--rifai', type=Path, nargs='+', help='pagine già calcolate da riscrivere con il modello e i tracciati di adesso, senza ricalcolare')
     a = ap.parse_args(argv)
+    if a.rifai:
+        for f in a.rifai:
+            print(f, 'tracciati messi' if rifai(f, a.date) else 'senza tracciati: manca il file di quel giorno')
+        return
+    if not a.out:
+        ap.error('serve --out oppure --rifai')
     from generale_veloce import NetVeloce
     from rete_base import matrix
     a.out.mkdir(parents=True, exist_ok=True)

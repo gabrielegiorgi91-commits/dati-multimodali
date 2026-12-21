@@ -52,7 +52,9 @@ TIPI = dict(stazione='stazione chiusa', tratta='tratta interrotta', strada='stra
 
 
 def ora(s):
-    return f'{int(s) // 3600}:{int(s) // 60 % 60:02}'
+    """L'ora scritta, al minuto più vicino (8:06:54 -> 8:07), come i minuti dei viaggi."""
+    m = (int(s) + 30) // 60
+    return f'{m // 60}:{m % 60:02}'
 
 
 def num(x, dec=0):

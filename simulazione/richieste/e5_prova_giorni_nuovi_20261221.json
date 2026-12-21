@@ -1,0 +1,16 @@
+{
+ "descrizione": "Prova piccola prima del calcolo finale di E5: tre giorni mai calcolati in cloud (12, 19 e 20/12), 16 viaggiatori per modo, 2 fette, motore attuale. Serve a controllare che il pacchetto dei dati con i giorni fino al 20/12 si legga, che le chiusure registrate (metro del 12/12, metro A del 20/12 sera, chiusura serale anticipata della Roma-Viterbo del 19/12) entrino nella rete e a misurare la durata. Non è un risultato: i numeri di E5 vengono dal calcolo finale.",
+ "multimodale": true,
+ "giorni": ["20261212", "20261219", "20261220"],
+ "viaggiatori": 16,
+ "viaggiatori_modo": {},
+ "fette": 2,
+ "seed": 101,
+ "durate_da": ["20261202", "20261203", "20261207"],
+ "dalle_ore": 5,
+ "modi": {
+  "20261212": ["bus", "bus_cotral", "metro"],
+  "20261219": ["bus", "bus_cotral", "treni"],
+  "20261220": ["bus", "bus_cotral", "treni", "metro"]
+ }
+}
