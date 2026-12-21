@@ -1,0 +1,170 @@
+{
+ "descrizione": "Catalogo intero in altre condizioni, per ricavare e provare il modello «quanto peserà» (G_modello_generale/previsione_peso) su molti più casi: finora il catalogo intero c'era solo per martedì 15/12/2026 alle 8 con 2 ore di interruzione (catalogo_feriale_8_3ore_20261218, 2.090 casi) e le altre condizioni avevano circa 100 casi l'una. Quindici cataloghi interi, stesse regole e stesso seme: martedì 15/12 alle 6, 10, 13, 16, 18 e 21; martedì alle 8 con 1 ora e con 3 ore; sabato 12/12 e domenica 13/12 alle 8, 13 e 18; giovedì 17/12 alle 8 (un altro feriale, mai usato per ricavare). Motore veloce (stessi numeri del motore attuale, controllato il 19/12), 400 m a piedi, 5 minuti di cambio fra treni, 4 macchine per catalogo.",
+ "prove": [
+  {
+   "nome": "mar_6",
+   "giorno": "20261215",
+   "ora": 6,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 4,
+   "motore": "veloce"
+  },
+  {
+   "nome": "mar_10",
+   "giorno": "20261215",
+   "ora": 10,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 4,
+   "motore": "veloce"
+  },
+  {
+   "nome": "mar_13",
+   "giorno": "20261215",
+   "ora": 13,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 4,
+   "motore": "veloce"
+  },
+  {
+   "nome": "mar_16",
+   "giorno": "20261215",
+   "ora": 16,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 4,
+   "motore": "veloce"
+  },
+  {
+   "nome": "mar_18",
+   "giorno": "20261215",
+   "ora": 18,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 4,
+   "motore": "veloce"
+  },
+  {
+   "nome": "mar_21",
+   "giorno": "20261215",
+   "ora": 21,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 4,
+   "motore": "veloce"
+  },
+  {
+   "nome": "mar_8_60min",
+   "giorno": "20261215",
+   "ora": 8,
+   "minuti": 60,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 4,
+   "motore": "veloce"
+  },
+  {
+   "nome": "mar_8_180min",
+   "giorno": "20261215",
+   "ora": 8,
+   "minuti": 180,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 4,
+   "motore": "veloce"
+  },
+  {
+   "nome": "sab_8",
+   "giorno": "20261212",
+   "ora": 8,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 4,
+   "motore": "veloce"
+  },
+  {
+   "nome": "sab_13",
+   "giorno": "20261212",
+   "ora": 13,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 4,
+   "motore": "veloce"
+  },
+  {
+   "nome": "sab_18",
+   "giorno": "20261212",
+   "ora": 18,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 4,
+   "motore": "veloce"
+  },
+  {
+   "nome": "dom_8",
+   "giorno": "20261213",
+   "ora": 8,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 4,
+   "motore": "veloce"
+  },
+  {
+   "nome": "dom_13",
+   "giorno": "20261213",
+   "ora": 13,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 4,
+   "motore": "veloce"
+  },
+  {
+   "nome": "dom_18",
+   "giorno": "20261213",
+   "ora": 18,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 4,
+   "motore": "veloce"
+  },
+  {
+   "nome": "gio_8",
+   "giorno": "20261217",
+   "ora": 8,
+   "minuti": 120,
+   "raggio_m": 400,
+   "cambio_treni_s": 300,
+   "controlli": 4,
+   "macchine": 4,
+   "motore": "veloce"
+  }
+ ]
+}
