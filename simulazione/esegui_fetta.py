@@ -45,9 +45,14 @@ def main():
     t = time.time()
     with open(uscita / 'log.txt', 'w', encoding='utf-8') as out, open(uscita / 'err.txt', 'w', encoding='utf-8') as err:
         rc = subprocess.run(cmd, cwd=radice / 'E_giornata_reale', stdout=out, stderr=err, env=env).returncode
-    if rc and f'no interruption of {modo}' in (uscita / 'err.txt').read_text(encoding='utf-8'):
+    err = (uscita / 'err.txt').read_text(encoding='utf-8') if rc else ''
+    if f'no interruption of {modo}' in err:
         (uscita / 'vuoto.txt').write_text('nessuna interruzione di questo modo nel giorno\n', encoding='utf-8')
         rc = 0                                        # non è un guasto: quel giorno non c'è niente da simulare
+    elif 'is empty: 0 travellers for' in err:         # dal 21/12/2026: interruzioni sì, ma nessun viaggiatore estratto ha un percorso
+        (uscita / 'vuoto.txt').write_text('nessun viaggiatore: le interruzioni di questo modo nel giorno non lasciano '
+                                          'alcun viaggio con un percorso possibile (vedi log.txt)\n', encoding='utf-8')
+        rc = 0
     print(f'giorno {giorno} {modo} seme {seme} fetta {k}/{r["fette"]}: {"riuscita" if rc == 0 else f"ERRORE (codice {rc})"} '
           f'in {time.time() - t:.0f} s')
     sys.exit(rc)

@@ -1,0 +1,12 @@
+{
+ "descrizione": "Controllo della correzione del 21/12: i bus Cotral di sabato 12/12, per i quali nessun viaggiatore estratto ha un percorso possibile, devono chiudersi come giorno vuoto (vuoto.txt) e non come errore. Due lavori, stessi parametri di e5_prova_giorni_nuovi_20261221.",
+ "multimodale": true,
+ "giorni": ["20261212"],
+ "viaggiatori": 16,
+ "viaggiatori_modo": {},
+ "fette": 2,
+ "seed": 101,
+ "durate_da": ["20261202", "20261203", "20261207"],
+ "dalle_ore": 5,
+ "modi": {"20261212": ["bus_cotral"]}
+}

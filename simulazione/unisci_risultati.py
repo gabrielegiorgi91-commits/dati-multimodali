@@ -58,7 +58,7 @@ def un_modo(r, modo, src, py, n, fette, uscita):
                         nome = f.name if f.name not in ('log.txt', 'err.txt') else f'{f.stem}_fetta{k}di{n}.txt'
                         shutil.copy2(f, dest / nome)
             if all((fette / f'{g}_{s}_{k}_{modo}' / 'vuoto.txt').exists() for k in range(1, n + 1)):
-                print(f'giorno {g} {modo} seme {s}: nessuna interruzione')
+                print(f'giorno {g} {modo} seme {s}: vuoto,', (fette / f'{g}_{s}_1_{modo}' / 'vuoto.txt').read_text(encoding='utf-8').strip())
                 continue
             with open(dest / 'unione.txt', 'w', encoding='utf-8') as out:
                 rc = subprocess.run(py + [str(src / 'unisci_fette.py'), str(dest), '--seed', str(s), '--modo', modo],
